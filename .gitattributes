@@ -1,0 +1,14 @@
+# Normalise line endings in the repo (team mixes Windows and Linux/CI)
+* text=auto
+
+# Shell scripts must keep LF or they break inside Docker / GitHub Actions
+*.sh text eol=lf
+**/mvnw text eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Binary files
+*.jar binary
+*.png binary
+*.jpg binary
+*.pdf binary

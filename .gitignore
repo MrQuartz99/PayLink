@@ -1,0 +1,28 @@
+# ===== Repo-wide ignores (each project also has its own .gitignore) =====
+
+# Secrets and local environment - never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# IDEs
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/*
+!.vscode/extensions.json
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+*.log
+logs/
+
+# Rendered diagrams (commit the .puml / .mmd sources, not the images)
+docs/design/**/out/
