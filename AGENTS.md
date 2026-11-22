@@ -117,6 +117,12 @@ commit message footer, e.g.
 AI-Assisted: Claude Opus 5.5 (wrote the adapter skeleton; reviewed and fixed timeout handling by hand)
 ```
 
+**Never attribute AI as an author.** The human who commits is the author and answers for the code.
+Naming the tool in an `AI-Assisted:` line is disclosure, not authorship. So:
+- no `Co-Authored-By:` trailers for AI tools (Claude, Copilot, ChatGPT, ...)
+- no "Generated with ..." / "Created by AI" lines in commits, PR titles or PR descriptions
+- no AI tool set as the git author or committer
+
 Commit rules: one logical change per commit, the project builds at every commit, no "wip" or "fix stuff"
 messages on `main`.
 
@@ -197,6 +203,7 @@ Rules:
 
 - Follow every rule in this file. Ask a human before anything that changes `main`, tags, branch protection, CI secrets or other shared settings.
 - Work on a branch and leave the PR for a human to open or approve. Never merge.
+- Never attribute yourself as an author: no `Co-Authored-By:` trailer, no "Generated with" footer in commits or PRs. Use only the `AI-Assisted:` disclosure line from section 4 when you wrote more than half of a change.
 - Do not add dependencies, change the stack, or change Java/Node versions without being asked.
 - Prefer small, explainable changes. Explain non-obvious decisions in the PR description so the human author can defend them at the discussion.
 - Never invent requirements. The source of truth is the student brief and `docs/requirements.md`. If they are ambiguous, ask, and record the decision in the requirements' ambiguity list.
