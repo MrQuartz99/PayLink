@@ -1,0 +1,583 @@
+@startuml class-diagram
+' PayLink - domain class diagram (Phase 1, issue #7)
+' One package per module (see docs/adr/0001-architecture-style.md).
+' Money is always the Money value object (BigDecimal + currency), never double/float.
+' Names here must match er-diagram.puml and the sequence diagrams (#8).
+
+!pragma layout smetana
+skinparam packageStyle rectangle
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+hide empty members
+left to right direction
+
+package shared {
+  class Money <<value object>> {
+    +amount : BigDecimal
+    +currency : String = "EGP"
+    +add(other : Money) : Money
+    +subtract(other : Money) : Money
+    +percent(rate : BigDecimal) : Money
+    +isNegative() : boolean
+  }
+}
+
+' ===================== accounts =====================
+package accounts {
+  interface WalletService <<public API>> {
+    +topUp(walletId : UUID, amount : Money, source : TopUpSource) : LedgerEntry
+    +hold(walletId : UUID, amount : Money, paymentRef : String) : Hold
+    +capture(holdId : UUID) : void
+    +release(holdId : UUID) : void
+    +credit(walletId : UUID, amount : Money, type : LedgerEntryType, ref : String) : void
+    +balanceOf(walletId : UUID) : WalletBalance
+  }
+
+  class Customer {
+    +id : UUID
+    +fullName : String
+    +phone : String
+    +email : String
+    +verificationLevel : VerificationLevel
+    +blockedUntil : Instant
+    +walletId : UUID
+    +isBlocked(now : Instant) : boolean
+    +upgradeToVerified() : void
+  }
+
+  class Agent {
+    +id : UUID
+    +shopName : String
+    +terminalCode : String
+    +walletId : UUID
+  }
+
+  class StaffUser {
+    +id : UUID
+    +fullName : String
+    +email : String
+    +role : StaffRole
+  }
+
+  class Wallet {
+    +id : UUID
+    +ownerType : WalletOwnerType
+    +ownerId : UUID
+    +currency : String
+    +availableBalance() : Money
+    +heldBalance() : Money
+  }
+
+  class LedgerEntry <<immutable>> {
+    +id : UUID
+    +walletId : UUID
+    +type : LedgerEntryType
+    +availableDelta : Money
+    +heldDelta : Money
+    +reference : String
+    +createdAt : Instant
+  }
+
+  class Hold {
+    +id : UUID
+    +walletId : UUID
+    +paymentRef : String
+    +amount : Money
+    +status : HoldStatus
+  }
+
+  enum VerificationLevel {
+    BASIC
+    VERIFIED
+  }
+  enum StaffRole {
+    ADMIN
+    SUPPORT
+  }
+  enum WalletOwnerType {
+    CUSTOMER
+    AGENT
+    PAYLINK_FEES
+  }
+  enum LedgerEntryType {
+    TOP_UP
+    HOLD
+    CAPTURE
+    HOLD_RELEASE
+    FEE_INCOME
+    COMMISSION
+    REFUND
+  }
+  enum HoldStatus {
+    ACTIVE
+    CAPTURED
+    RELEASED
+  }
+
+  Customer --> "1" Wallet : owns
+  Agent --> "1" Wallet : owns
+  Wallet "1" *-- "0..*" LedgerEntry : balance = sum of
+  Wallet "1" *-- "0..*" Hold
+  Customer --> VerificationLevel
+  StaffUser --> StaffRole
+}
+
+' ===================== catalog =====================
+package catalog {
+  interface CatalogService <<public API>> {
+    +activeBillers() : List<Biller>
+    +getService(serviceId : UUID) : BillerService
+  }
+
+  class Biller {
+    +id : UUID
+    +code : String
+    +name : String
+    +category : BillerCategory
+    +active : boolean
+  }
+
+  class BillerService {
+    +id : UUID
+    +billerId : UUID
+    +name : String
+    +minAmount : Money
+    +maxAmount : Money
+    +active : boolean
+    +validate(inputs : Map<String,String>) : void
+  }
+
+  class InputField {
+    +name : String
+    +label : String
+    +pattern : String
+    +required : boolean
+  }
+
+  enum BillerCategory {
+    ELECTRICITY
+    WATER
+    MOBILE_TOPUP
+    INTERNET
+  }
+
+  Biller "1" *-- "1..*" BillerService
+  BillerService "1" *-- "1..*" InputField
+  Biller --> BillerCategory
+}
+
+' ===================== payments (State pattern) =====================
+package payments {
+  interface PaymentService <<public API>> {
+    +inquire(cmd : InquiryCommand) : BillInquiry
+    +pay(cmd : PayCommand, idempotencyKey : String) : PaymentResult
+    +onBillerResult(ref : String, outcome : BillerOutcome) : void
+    +findByReference(ref : String) : Payment
+    +requestRefund(ref : String) : RefundRequest
+  }
+
+  class PaymentOrchestrator <<application>> {
+    +inquire(cmd : InquiryCommand) : BillInquiry
+    +pay(cmd : PayCommand, idempotencyKey : String) : PaymentResult
+    +onBillerResult(ref : String, outcome : BillerOutcome) : void
+  }
+
+  class BillInquiry {
+    +id : UUID
+    +reference : String
+    +customerId : UUID
+    +serviceId : UUID
+    +accountNumber : String
+    +billAmount : Money
+    +fee : Money
+    +total : Money
+    +expiresAt : Instant
+  }
+
+  class Payment {
+    +id : UUID
+    +reference : String
+    +inquiryId : UUID
+    +payerWalletId : UUID
+    +customerId : UUID
+    +agentId : UUID
+    +serviceId : UUID
+    +billerCode : String
+    +billAmount : Money
+    +fee : Money
+    +total : Money
+    +holdId : UUID
+    +status : PaymentStatus
+    -state() : PaymentState
+    +fundsHeld(holdId : UUID) : void
+    +reject(reason : String) : void
+    +sentToBiller() : void
+    +confirm() : void
+    +refuse(reason : String) : void
+    +timeout() : void
+    +refund() : void
+  }
+
+  interface PaymentState <<State>> {
+    +status() : PaymentStatus
+    +isFinal() : boolean
+    +onFundsHeld(p : Payment) : void
+    +onRejected(p : Payment, reason : String) : void
+    +onSentToBiller(p : Payment) : void
+    +onConfirmed(p : Payment) : void
+    +onRefused(p : Payment, reason : String) : void
+    +onTimeout(p : Payment) : void
+    +onRefunded(p : Payment) : void
+  }
+  note right of PaymentState
+    Every method throws IllegalTransitionException
+    by default; each state overrides only the
+    transitions allowed in brief section 2.5.
+  end note
+
+  class InitiatedState
+  class FundsHeldState
+  class SentToBillerState
+  class UnknownState
+  class CompletedState
+  class FailedState
+  class RejectedState
+  class RefundedState
+
+  enum PaymentStatus {
+    INITIATED
+    FUNDS_HELD
+    SENT_TO_BILLER
+    UNKNOWN
+    COMPLETED
+    FAILED
+    REJECTED
+    REFUNDED
+  }
+
+  class PaymentEvent <<immutable>> {
+    +id : UUID
+    +paymentId : UUID
+    +fromStatus : PaymentStatus
+    +toStatus : PaymentStatus
+    +reason : String
+    +occurredAt : Instant
+  }
+
+  class IdempotencyRecord {
+    +key : String
+    +requestHash : String
+    +paymentId : UUID
+    +createdAt : Instant
+  }
+
+  class RefundRequest {
+    +id : UUID
+    +paymentId : UUID
+    +status : RefundStatus
+    +reviewedBy : UUID
+    +requestedAt : Instant
+  }
+
+  enum RefundStatus {
+    PENDING
+    APPROVED
+    DECLINED
+  }
+
+  class PaymentCompleted <<event>>
+  class PaymentFailed <<event>>
+  class PaymentRefunded <<event>>
+
+  PaymentOrchestrator ..|> PaymentService
+  Payment --> PaymentStatus
+  Payment ..> PaymentState : delegates to
+  PaymentState <|.. InitiatedState
+  PaymentState <|.. FundsHeldState
+  PaymentState <|.. SentToBillerState
+  PaymentState <|.. UnknownState
+  PaymentState <|.. CompletedState
+  PaymentState <|.. FailedState
+  PaymentState <|.. RejectedState
+  PaymentState <|.. RefundedState
+  Payment "1" *-- "1..*" PaymentEvent : history
+  IdempotencyRecord "1" --> "1" Payment
+  BillInquiry "1" <-- "0..1" Payment
+  RefundRequest "0..1" --> "1" Payment
+  PaymentOrchestrator ..> PaymentCompleted : publishes
+  PaymentOrchestrator ..> PaymentFailed : publishes
+  PaymentOrchestrator ..> PaymentRefunded : publishes
+}
+
+' ===================== integration (Adapter + Factory + Command) =====================
+package integration {
+  interface BillerGateway <<public API / Adapter target>> {
+    +billerCode() : String
+    +inquire(req : BillInquiryRequest) : BillInquiryResponse
+    +pay(req : BillPaymentRequest) : BillPaymentResponse
+    +queryStatus(paymentRef : String) : BillPaymentResponse
+  }
+
+  class BillerGatewayFactory <<Factory>> {
+    +forBiller(billerCode : String) : BillerGateway
+  }
+
+  class ElectroCoAdapter <<REST/JSON>>
+  class AquaCoAdapter <<SOAP/XML>>
+  class TopUpNetAdapter <<async REST>>
+  class NetCoBatchAdapter <<CSV batch, optional>>
+
+  class BillPaymentResponse {
+    +outcome : BillerOutcome
+    +billerReference : String
+    +errorCode : String
+    +message : String
+  }
+
+  enum BillerOutcome {
+    CONFIRMED
+    REFUSED
+    ACCEPTED_PENDING
+    NO_ANSWER
+  }
+
+  class TopUpNetCallbackController <<web>> {
+    +callback(body : TopUpNetCallback) : void
+  }
+
+  class RetryTask <<Command>> {
+    +id : UUID
+    +paymentRef : String
+    +billerCode : String
+    +attempt : int
+    +runAt : Instant
+    +execute() : BillPaymentResponse
+  }
+
+  class BillerResultReceived <<event>> {
+    +paymentRef : String
+    +outcome : BillerOutcome
+  }
+
+  BillerGateway <|.. ElectroCoAdapter
+  BillerGateway <|.. AquaCoAdapter
+  BillerGateway <|.. TopUpNetAdapter
+  BillerGateway <|.. NetCoBatchAdapter
+  BillerGatewayFactory --> "1..*" BillerGateway : creates / looks up
+  BillerGateway ..> BillPaymentResponse
+  BillPaymentResponse --> BillerOutcome
+  TopUpNetCallbackController ..> BillerResultReceived : publishes
+  RetryTask ..> BillerGatewayFactory : queryStatus
+  RetryTask ..> BillerResultReceived : publishes
+}
+
+' ===================== fees (Strategy) =====================
+package fees {
+  interface FeeService <<public API>> {
+    +quote(serviceId : UUID, amount : Money, at : Instant) : Money
+    +commissionFor(fee : Money) : Money
+  }
+
+  interface FeeStrategy <<Strategy>> {
+    +calculate(amount : Money) : Money
+  }
+  class FixedFeeStrategy {
+    +fee : Money
+  }
+  class PercentageFeeStrategy {
+    +rate : BigDecimal
+    +minimum : Money
+  }
+  class TieredFeeStrategy {
+    +tiers : List<FeeTier>
+  }
+  class PromotionFeeStrategy {
+    +promotion : Promotion
+    +base : FeeStrategy
+  }
+
+  class FeeRule {
+    +id : UUID
+    +serviceId : UUID
+    +type : FeeType
+  }
+  class FeeTier {
+    +upTo : Money
+    +fee : Money
+  }
+  class Promotion {
+    +id : UUID
+    +billerId : UUID
+    +startsAt : Instant
+    +endsAt : Instant
+    +isActive(at : Instant) : boolean
+  }
+  enum FeeType {
+    FIXED
+    PERCENTAGE
+    TIERED
+  }
+
+  FeeStrategy <|.. FixedFeeStrategy
+  FeeStrategy <|.. PercentageFeeStrategy
+  FeeStrategy <|.. TieredFeeStrategy
+  FeeStrategy <|.. PromotionFeeStrategy
+  PromotionFeeStrategy o-- FeeStrategy : wraps
+  FeeRule --> FeeType
+  FeeRule "1" *-- "0..*" FeeTier
+  FeeService ..> FeeStrategy : builds from FeeRule
+}
+
+' ===================== fraud (Chain of Responsibility) =====================
+package fraud {
+  interface FraudCheckService <<public API>> {
+    +check(req : FraudCheckRequest) : FraudResult
+  }
+
+  abstract class FraudRule <<Chain of Responsibility>> {
+    -next : FraudRule
+    +linkWith(next : FraudRule) : FraudRule
+    +check(req : FraudCheckRequest) : FraudResult
+  }
+  class BlockedAccountRule
+  class SinglePaymentLimitRule
+  class DailyLimitRule
+  class VelocityRule
+
+  class FraudCheckRequest {
+    +customerId : UUID
+    +amount : Money
+    +verificationLevel : VerificationLevel
+    +paidToday : Money
+    +paymentsLastMinute : int
+  }
+  class FraudResult {
+    +passed : boolean
+    +reason : String
+  }
+  class FraudSetting {
+    +key : String
+    +value : String
+  }
+
+  FraudRule <|-- BlockedAccountRule
+  FraudRule <|-- SinglePaymentLimitRule
+  FraudRule <|-- DailyLimitRule
+  FraudRule <|-- VelocityRule
+  FraudRule o-- FraudRule : next
+  FraudCheckService ..> FraudRule
+}
+
+' ===================== notifications (Observer) =====================
+package notifications {
+  class PaymentNotificationListener <<Observer>> {
+    +on(e : PaymentCompleted) : void
+    +on(e : PaymentFailed) : void
+  }
+  interface NotificationChannel {
+    +send(n : Notification) : boolean
+  }
+  class SmsChannel
+  class EmailChannel
+  class PushChannel
+
+  class Notification {
+    +id : UUID
+    +customerId : UUID
+    +channel : ChannelType
+    +templateCode : String
+    +body : String
+    +status : DeliveryStatus
+    +attempts : int
+  }
+  class MessageTemplate {
+    +code : String
+    +channel : ChannelType
+    +text : String
+  }
+  enum ChannelType {
+    SMS
+    EMAIL
+    PUSH
+  }
+  enum DeliveryStatus {
+    PENDING
+    SENT
+    UNDELIVERED
+  }
+
+  NotificationChannel <|.. SmsChannel
+  NotificationChannel <|.. EmailChannel
+  NotificationChannel <|.. PushChannel
+  PaymentNotificationListener ..> NotificationChannel
+  PaymentNotificationListener ..> MessageTemplate
+  Notification --> DeliveryStatus
+}
+
+' ===================== reconciliation =====================
+package reconciliation {
+  class ReconciliationService {
+    +importFile(billerCode : String, file : InputStream) : SettlementFile
+    +reconcile(fileId : UUID) : List<ReconciliationDifference>
+  }
+  class SettlementFile {
+    +id : UUID
+    +billerCode : String
+    +businessDate : LocalDate
+    +importedAt : Instant
+  }
+  class SettlementRecord {
+    +id : UUID
+    +fileId : UUID
+    +paymentRef : String
+    +amount : Money
+    +billerStatus : String
+  }
+  class ReconciliationDifference {
+    +id : UUID
+    +fileId : UUID
+    +paymentRef : String
+    +type : DifferenceType
+    +paylinkStatus : PaymentStatus
+    +reviewed : boolean
+  }
+  enum DifferenceType {
+    MISSING_IN_PAYLINK
+    MISSING_IN_SETTLEMENT
+    STATUS_MISMATCH
+    AMOUNT_MISMATCH
+  }
+
+  SettlementFile "1" *-- "0..*" SettlementRecord
+  SettlementFile "1" *-- "0..*" ReconciliationDifference
+  ReconciliationDifference --> DifferenceType
+}
+
+' ===================== audit =====================
+package audit {
+  interface AuditService <<public API>> {
+    +record(entry : AuditLog) : void
+  }
+  class AuditLog <<immutable>> {
+    +id : UUID
+    +actorId : UUID
+    +actorRole : String
+    +action : String
+    +entityType : String
+    +entityId : String
+    +reason : String
+    +occurredAt : Instant
+  }
+}
+
+' ===================== cross-module dependencies =====================
+PaymentOrchestrator ..> WalletService : hold / capture / release
+PaymentOrchestrator ..> CatalogService
+PaymentOrchestrator ..> FeeService
+PaymentOrchestrator ..> FraudCheckService
+PaymentOrchestrator ..> BillerGatewayFactory
+PaymentOrchestrator ..> BillerResultReceived : listens
+PaymentNotificationListener ..> PaymentCompleted : listens
+ReconciliationService ..> PaymentService : onBillerResult
+VelocityRule ..> accounts.Customer : blocks for 10 min
+@enduml
