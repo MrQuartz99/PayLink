@@ -1,7 +1,7 @@
 # ADR-0001: Architecture style - modular monolith with hexagonal modules
 
-- **Status:** Proposed (to be decided at the team structure call, 23 November)
-- **Owner:** Architecture lead
+- **Status:** Accepted (23 November, structure call)
+- **Decided by:** Mostafa Essam (Architecture lead); the team reviews it in this ADR's pull request
 - **Issue:** #7
 
 ## Context
@@ -38,11 +38,10 @@ One service per module, talking over HTTP or a broker.
 Rejected: the brief asks for a monolith first, a cross-service hold/charge needs a saga, and the
 operational cost is too high for our team and timeline.
 
-## Decision (proposed)
+## Decision
 
-**Option 2, applied pragmatically:** one Spring Boot application, one module per top-level package under
-`com.paylink`, and inside each module a hexagonal layout. Small CRUD-style modules (catalog) may keep
-the layers thin; the rules below still apply.
+**Option 2:** one Spring Boot application, one module per top-level package under `com.paylink`, and the
+same hexagonal layout inside every module, including `catalog`, so all four of us follow one structure.
 
 ### Modules
 
@@ -112,15 +111,17 @@ payments, accounts, catalog, fees ..event..> audit
   coverage target and TDD.
 - Good: ElectroCo v2 and a new biller change only `integration.<biller>` plus configuration.
 - Good: one database, so hold/capture/release are a single ACID transaction with a row lock on the wallet.
-- Cost: more interfaces and DTO mapping than plain layers. We accept it for `payments`, `integration`,
-  `fees` and `fraud`, and keep `catalog` thin.
+- Cost: more interfaces and DTO mapping than plain layers, most visible in `catalog`, which is mostly
+  create/read/update. We accept it so every module looks the same.
 - Cost: every teammate must follow the package rules; `ModularityTests` enforces them in CI.
 
-## To agree at the call
+## Decisions made at the structure call (23 November)
 
-1. Option 2 or option 1?
-2. The module list above, including `audit` as its own module.
-3. Payment state names exactly as brief section 2.5: `INITIATED`, `FUNDS_HELD`, `SENT_TO_BILLER`,
-   `COMPLETED`, `FAILED`, `UNKNOWN`, `REJECTED`, `REFUNDED`.
-4. Fraud gets its counts from `payments` (not its own table) - OK?
-5. Who reviews this ADR's PR.
+| # | Question | Decision | Why |
+|---|---|---|---|
+| 1 | Layered or hexagonal? (brief 3.4 allows both) | Hexagonal in every module | Domain logic testable without Spring (TDD, 70% coverage); ElectroCo v2 stays inside its adapter |
+| 2 | Where does the audit log live? (brief lists no module for it) | Own `audit` module, one append-only `audit_log` table | One place to prove "100% of money movements audited" |
+| 3 | How does fraud get today's total and the last-60-seconds count? | `payments` computes them and passes them in `FraudCheckRequest` | Avoids a `payments <-> fraud` cycle; counts are never stale; rules stay pure |
+| 4 | FR-27 refund of a `COMPLETED` payment, when the brief says `COMPLETED` is final | Separate `RefundRequest` approved by support, which writes a `REFUND` ledger entry; the payment stays `COMPLETED` | Keeps the brief's state machine intact |
+| 5 | Payment state names | Exactly brief section 2.5: `INITIATED`, `FUNDS_HELD`, `SENT_TO_BILLER`, `UNKNOWN`, `COMPLETED`, `FAILED`, `REJECTED`, `REFUNDED` | Same names in code, diagrams and stories |
+| 6 | Wallet concurrency (hard case 4) | Pessimistic row lock: `SELECT ... FOR UPDATE` on the wallet while placing a hold; no optimistic `version` column | One clear strategy; a failed optimistic retry would be harder to reason about for money |
