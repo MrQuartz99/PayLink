@@ -1,0 +1,28 @@
+# PayLink local stack.
+# Phase 1: database only. The backend, mock billers and frontend are added as services later.
+#
+#   docker compose up -d postgres     # start the database
+#   docker compose down               # stop (data is kept in the volume)
+#   docker compose down -v            # stop and wipe the database
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: paylink-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-paylink}
+      POSTGRES_USER: ${POSTGRES_USER:-paylink}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-paylink}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      # Postgres 18+ images keep data under /var/lib/postgresql/<version>/, so mount the parent folder
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-paylink} -d ${POSTGRES_DB:-paylink}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

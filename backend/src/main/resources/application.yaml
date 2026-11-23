@@ -1,3 +1,30 @@
 spring:
   application:
-    name: backend
+    name: paylink-backend
+
+  # Defaults match docker-compose.yml; override with env vars (DB_URL, DB_USER, DB_PASSWORD) in Docker/CI.
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/paylink}
+    username: ${DB_USER:paylink}
+    password: ${DB_PASSWORD:paylink}
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate   # Flyway owns the schema; Hibernate only checks it matches
+
+  flyway:
+    locations: classpath:db/migration
+
+server:
+  port: 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true

@@ -63,10 +63,8 @@
             <groupId>org.springframework.modulith</groupId>
             <artifactId>spring-modulith-starter-core</artifactId>
         </dependency>
-        <dependency>
-            <groupId>org.springframework.modulith</groupId>
-            <artifactId>spring-modulith-starter-jpa</artifactId>
-        </dependency>
+        <!-- Phase 2: add spring-modulith-starter-jpa (event publication registry / outbox)
+             together with a Flyway migration that creates its event_publication table. -->
 
         <dependency>
             <groupId>org.postgresql</groupId>
