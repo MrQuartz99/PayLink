@@ -177,9 +177,10 @@ The backend is a **modular monolith** (Spring Modulith). Each top-level package 
 | `notifications` | SMS, email, push with retry and templates |
 | `fraud` | Daily limit, velocity and blocked-account rules as a chain |
 | `reconciliation` | Nightly settlement comparison and difference report |
+| `audit` | Append-only audit log (who, when, why) for every money movement and admin action ([ADR-0001](docs/adr/0001-architecture-style.md)) |
 
 Rules:
-- A module's **public API** is the classes in its root package. Everything else goes in sub-packages such as `internal`, `domain` and `persistence`, and other modules must not import them.
+- A module's **public API** is the classes in its root package. Everything else goes in the hexagonal sub-packages `domain`, `application`, `web` and `persistence` (see ADR-0001), and other modules must not import them.
 - Each module **owns its tables**. No module reads or writes another module's tables directly.
 - Cross-module side effects (e.g. "payment completed, so send SMS") go through **events**, not direct calls.
 - Adding a new biller must touch only `integration/<new-biller>` and configuration. The ElectroCo v2 change request must touch only `integration/electroco`.

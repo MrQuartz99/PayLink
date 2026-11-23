@@ -1,0 +1,326 @@
+@startuml er-diagram
+' PayLink - ER diagram (Phase 1, issue #7)
+' One package per owning module: a module only reads/writes its own tables.
+' Solid lines = foreign key inside a module.
+' Dashed lines = reference to another module's table by id (no direct reads; go through its public API).
+' Money columns are NUMERIC(19,2); never float.
+
+!pragma layout smetana
+skinparam linetype ortho
+skinparam shadowing false
+hide circle
+hide empty members
+left to right direction
+
+' ===================== accounts =====================
+package "accounts" {
+  entity customer {
+    * id : UUID <<PK>>
+    --
+    * full_name : VARCHAR(120)
+    * phone : VARCHAR(20) <<UNIQUE>>
+    * email : VARCHAR(120) <<UNIQUE>>
+    * password_hash : VARCHAR(100)
+    * verification_level : VARCHAR(10)  ' BASIC | VERIFIED
+    blocked_until : TIMESTAMPTZ
+    * wallet_id : UUID <<FK>>
+    * created_at : TIMESTAMPTZ
+  }
+
+  entity agent {
+    * id : UUID <<PK>>
+    --
+    * shop_name : VARCHAR(120)
+    * terminal_code : VARCHAR(30) <<UNIQUE>>
+    * wallet_id : UUID <<FK>>
+    * created_at : TIMESTAMPTZ
+  }
+
+  entity staff_user {
+    * id : UUID <<PK>>
+    --
+    * full_name : VARCHAR(120)
+    * email : VARCHAR(120) <<UNIQUE>>
+    * password_hash : VARCHAR(100)
+    * role : VARCHAR(10)  ' ADMIN | SUPPORT
+  }
+
+  entity wallet {
+    * id : UUID <<PK>>
+    --
+    * owner_type : VARCHAR(15)  ' CUSTOMER | AGENT | PAYLINK_FEES
+    * currency : CHAR(3) = 'EGP'
+    .. locked with SELECT ... FOR UPDATE during a hold ..
+  }
+
+  entity ledger_entry {
+    * id : UUID <<PK>>
+    --
+    * wallet_id : UUID <<FK>>
+    * type : VARCHAR(15)  ' TOP_UP | HOLD | CAPTURE | HOLD_RELEASE | FEE_INCOME | COMMISSION | REFUND
+    * available_delta : NUMERIC(19,2)
+    * held_delta : NUMERIC(19,2)
+    * reference : VARCHAR(40)
+    * created_at : TIMESTAMPTZ
+  }
+
+  entity hold {
+    * id : UUID <<PK>>
+    --
+    * wallet_id : UUID <<FK>>
+    * amount : NUMERIC(19,2)
+    * status : VARCHAR(10)  ' ACTIVE | CAPTURED | RELEASED
+    * created_at : TIMESTAMPTZ
+  }
+}
+
+' ===================== catalog =====================
+package "catalog" {
+  entity biller {
+    * id : UUID <<PK>>
+    --
+    * code : VARCHAR(20) <<UNIQUE>>  ' ELECTROCO, AQUACO, TOPUPNET, NETCO
+    * name : VARCHAR(80)
+    * category : VARCHAR(15)  ' ELECTRICITY | WATER | MOBILE_TOPUP | INTERNET
+    * active : BOOLEAN
+  }
+
+  entity biller_service {
+    * id : UUID <<PK>>
+    --
+    * biller_id : UUID <<FK>>
+    * name : VARCHAR(80)
+    * min_amount : NUMERIC(19,2)
+    * max_amount : NUMERIC(19,2)
+    * active : BOOLEAN
+  }
+
+  entity service_input_field {
+    * id : UUID <<PK>>
+    --
+    * service_id : UUID <<FK>>
+    * name : VARCHAR(40)  ' meter_number, phone_number, ...
+    * label : VARCHAR(80)
+    pattern : VARCHAR(120)
+    * required : BOOLEAN
+  }
+}
+
+' ===================== payments =====================
+package "payments" {
+  entity bill_inquiry {
+    * id : UUID <<PK>>
+    --
+    * reference : VARCHAR(40) <<UNIQUE>>
+    * customer_id : UUID
+    * service_id : UUID
+    * account_number : VARCHAR(60)
+    * bill_amount : NUMERIC(19,2)
+    * fee : NUMERIC(19,2)
+    * total : NUMERIC(19,2)
+    * expires_at : TIMESTAMPTZ
+  }
+
+  entity payment {
+    * id : UUID <<PK>>
+    --
+    * reference : VARCHAR(40) <<UNIQUE>>
+    * inquiry_id : UUID <<FK>>
+    * payer_wallet_id : UUID
+    customer_id : UUID
+    agent_id : UUID
+    * service_id : UUID
+    * biller_code : VARCHAR(20)
+    * bill_amount : NUMERIC(19,2)
+    * fee : NUMERIC(19,2)
+    * total : NUMERIC(19,2)
+    hold_id : UUID
+    * status : VARCHAR(15)  ' INITIATED | FUNDS_HELD | SENT_TO_BILLER | UNKNOWN | COMPLETED | FAILED | REJECTED | REFUNDED
+    biller_reference : VARCHAR(60)
+    failure_reason : VARCHAR(200)
+    * created_at : TIMESTAMPTZ
+    * updated_at : TIMESTAMPTZ
+  }
+
+  entity payment_event {
+    * id : UUID <<PK>>
+    --
+    * payment_id : UUID <<FK>>
+    from_status : VARCHAR(15)
+    * to_status : VARCHAR(15)
+    reason : VARCHAR(200)
+    * occurred_at : TIMESTAMPTZ
+  }
+
+  entity idempotency_record {
+    * idempotency_key : VARCHAR(80) <<PK>>
+    --
+    * request_hash : CHAR(64)
+    * payment_id : UUID <<FK>>
+    * created_at : TIMESTAMPTZ
+  }
+
+  entity refund_request {
+    * id : UUID <<PK>>
+    --
+    * payment_id : UUID <<FK>>
+    * status : VARCHAR(10)  ' PENDING | APPROVED | DECLINED
+    reviewed_by : UUID
+    * requested_at : TIMESTAMPTZ
+    reviewed_at : TIMESTAMPTZ
+  }
+}
+
+' ===================== integration =====================
+package "integration" {
+  entity retry_task {
+    * id : UUID <<PK>>
+    --
+    * payment_ref : VARCHAR(40)
+    * biller_code : VARCHAR(20)
+    * attempt : SMALLINT  ' 1..3 (after 1, 5, 15 minutes)
+    * run_at : TIMESTAMPTZ
+    * status : VARCHAR(10)  ' PENDING | DONE | EXHAUSTED
+  }
+
+  entity biller_callback {
+    * id : UUID <<PK>>
+    --
+    * biller_code : VARCHAR(20)
+    * payment_ref : VARCHAR(40)
+    * outcome : VARCHAR(20)
+    * duplicate : BOOLEAN  ' hard case 6: logged and ignored
+    * received_at : TIMESTAMPTZ
+  }
+}
+
+' ===================== fees =====================
+package "fees" {
+  entity fee_rule {
+    * id : UUID <<PK>>
+    --
+    * service_id : UUID <<UNIQUE>>
+    * type : VARCHAR(10)  ' FIXED | PERCENTAGE | TIERED
+    fixed_amount : NUMERIC(19,2)
+    percentage : NUMERIC(5,4)
+    minimum_fee : NUMERIC(19,2)
+  }
+
+  entity fee_tier {
+    * id : UUID <<PK>>
+    --
+    * fee_rule_id : UUID <<FK>>
+    up_to : NUMERIC(19,2)  ' NULL = no upper bound
+    * fee : NUMERIC(19,2)
+  }
+
+  entity promotion {
+    * id : UUID <<PK>>
+    --
+    * biller_id : UUID
+    * starts_at : TIMESTAMPTZ
+    * ends_at : TIMESTAMPTZ
+  }
+}
+
+' ===================== fraud =====================
+package "fraud" {
+  entity fraud_setting {
+    * key : VARCHAR(40) <<PK>>  ' daily_limit_basic, velocity_max, ...
+    --
+    * value : VARCHAR(40)
+    * updated_at : TIMESTAMPTZ
+  }
+}
+
+' ===================== notifications =====================
+package "notifications" {
+  entity message_template {
+    * code : VARCHAR(40) <<PK>>
+    --
+    * channel : VARCHAR(5)  ' SMS | EMAIL | PUSH
+    * text : VARCHAR(500)
+  }
+
+  entity notification {
+    * id : UUID <<PK>>
+    --
+    * customer_id : UUID
+    * template_code : VARCHAR(40) <<FK>>
+    * channel : VARCHAR(5)
+    * body : VARCHAR(500)
+    * status : VARCHAR(12)  ' PENDING | SENT | UNDELIVERED
+    * attempts : SMALLINT
+    payment_ref : VARCHAR(40)
+    * created_at : TIMESTAMPTZ
+  }
+}
+
+' ===================== reconciliation =====================
+package "reconciliation" {
+  entity settlement_file {
+    * id : UUID <<PK>>
+    --
+    * biller_code : VARCHAR(20)
+    * business_date : DATE
+    * imported_at : TIMESTAMPTZ
+  }
+
+  entity settlement_record {
+    * id : UUID <<PK>>
+    --
+    * file_id : UUID <<FK>>
+    * payment_ref : VARCHAR(40)
+    * amount : NUMERIC(19,2)
+    * biller_status : VARCHAR(20)
+  }
+
+  entity reconciliation_difference {
+    * id : UUID <<PK>>
+    --
+    * file_id : UUID <<FK>>
+    * payment_ref : VARCHAR(40)
+    * type : VARCHAR(25)  ' MISSING_IN_PAYLINK | MISSING_IN_SETTLEMENT | STATUS_MISMATCH | AMOUNT_MISMATCH
+    paylink_status : VARCHAR(15)
+    * reviewed : BOOLEAN
+  }
+}
+
+' ===================== audit =====================
+package "audit" {
+  entity audit_log {
+    * id : UUID <<PK>>
+    --
+    * actor_id : UUID
+    * actor_role : VARCHAR(15)
+    * action : VARCHAR(60)
+    * entity_type : VARCHAR(40)
+    * entity_id : VARCHAR(60)
+    reason : VARCHAR(200)
+    * occurred_at : TIMESTAMPTZ
+  }
+}
+
+' ---------- foreign keys inside a module ----------
+customer }o--|| wallet
+agent }o--|| wallet
+wallet ||--o{ ledger_entry
+wallet ||--o{ hold
+biller ||--|{ biller_service
+biller_service ||--|{ service_input_field
+bill_inquiry ||--o| payment
+payment ||--|{ payment_event
+payment ||--o| idempotency_record
+payment ||--o| refund_request
+fee_rule ||--o{ fee_tier
+message_template ||--o{ notification
+settlement_file ||--o{ settlement_record
+settlement_file ||--o{ reconciliation_difference
+
+' ---------- references across modules (by id, no direct reads) ----------
+payment }o..|| wallet : payer_wallet_id
+payment }o..o| hold : hold_id
+payment }o..|| biller_service : service_id
+fee_rule |o..|| biller_service : service_id
+promotion }o..|| biller : biller_id
+@enduml
