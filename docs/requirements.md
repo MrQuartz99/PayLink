@@ -95,6 +95,116 @@ Because PayLink holds customer funds in digital wallets, financial correctness a
 ### 3.2 Payment Processing & Biller Integration (FR-8 to FR-15)
 <!-- Owner: Architecture (#4) — Do not edit other sections -->
 
+#### FR-8: Bill Inquiry with Fee and Total
+* **Priority:** Must
+* **User Story:** As a customer, I want to run a bill inquiry and see the amount due, the service fee and the total before I pay so that I know exactly what will leave my wallet.
+* **Acceptance Criteria:**
+  * **Given** an active ElectroCo service and a valid meter number with `350.00 EGP` due,
+  * **When** the customer submits a bill inquiry,
+  * **Then** the system returns an inquiry reference, the amount `350.00 EGP`, the fee `2.50 EGP` and the total `352.50 EGP`, without holding any money.
+  * **Given** a service that is disabled or a required input field (e.g. `meter_number`) that is missing,
+  * **When** the customer submits a bill inquiry,
+  * **Then** the system rejects it with a clear validation error and does not call the biller.
+  * **Given** the biller does not answer the inquiry within the 10-second timeout,
+  * **When** the inquiry is running,
+  * **Then** the system tells the customer the biller is unavailable and no payment is created.
+
+#### FR-9: Pay a Bill from the Wallet
+* **Priority:** Must
+* **User Story:** As a customer, I want to pay a bill from my wallet so that I can settle it without going to a shop.
+* **Acceptance Criteria:**
+  * **Given** a customer with `1,000.00 EGP` available, a valid inquiry for `350.00 EGP` and a fee of `2.50 EGP`,
+  * **When** they confirm the payment and the biller confirms it,
+  * **Then** the payment ends in `COMPLETED`, `352.50 EGP` is charged, the available balance becomes `647.50 EGP`, the held balance returns to `0.00 EGP`, and the fee is credited to PayLink's fee income.
+  * **Given** an amount below `5.00 EGP` or above `10,000.00 EGP`,
+  * **When** the customer submits the payment,
+  * **Then** the payment is `REJECTED` with the reason "amount outside single-payment limits" and no money is held.
+
+#### FR-10: Idempotent Payment Requests
+* **Priority:** Must
+* **User Story:** As a customer on a slow network, I want a repeated payment request to have no extra effect so that I am never charged twice.
+* **Acceptance Criteria:**
+  * **Given** a payment request with idempotency key `K1` has been accepted,
+  * **When** the app sends the same request with key `K1` again (hard case 1),
+  * **Then** no new payment or hold is created and the response is the original payment's reference and current state.
+  * **Given** key `K1` is reused with a different amount or biller,
+  * **When** the request arrives,
+  * **Then** the system rejects it with a "key already used for a different request" error.
+  * **Given** two requests with key `K1` arrive at the same moment,
+  * **When** both are processed,
+  * **Then** exactly one payment exists (enforced by a unique constraint on the key).
+
+#### FR-11: Payment Life Cycle Enforcement
+* **Priority:** Must
+* **User Story:** As the system, I want every payment to follow only the transitions in brief section 2.5 so that money is never moved by an illegal state change.
+* **Acceptance Criteria:**
+  * **Given** a payment in any state,
+  * **When** an event arrives that is allowed from that state (e.g. `SENT_TO_BILLER` + biller confirms),
+  * **Then** the payment moves to the target state (`COMPLETED`) and the transition is recorded with a timestamp in the payment's history.
+  * **Given** a payment in a final state (`COMPLETED`, `REJECTED` or `REFUNDED`),
+  * **When** any further transition is attempted,
+  * **Then** the system refuses it, the state does not change, and the attempt is logged.
+  * **Given** a payment in `UNKNOWN`,
+  * **When** anything tries to move it to `REFUNDED` directly,
+  * **Then** the system refuses it; money is only returned after the payment is `FAILED`.
+
+#### FR-12: Hold Funds Before Calling the Biller
+* **Priority:** Must
+* **User Story:** As a customer, I want my money held (not spent) while the biller is processing so that it comes back to me if the payment fails.
+* **Acceptance Criteria:**
+  * **Given** fraud checks pass and the available balance covers the total,
+  * **When** the payment is initiated,
+  * **Then** the total moves from available to held balance through a `HOLD` ledger entry and the payment becomes `FUNDS_HELD` before the biller is called.
+  * **Given** AquaCo refuses the payment with an error code (hard case 3),
+  * **When** the refusal arrives,
+  * **Then** the payment becomes `FAILED`, then `REFUNDED` after a `HOLD_RELEASE` ledger entry returns the full total to the available balance, and the customer gets an SMS with the reason.
+  * **Given** two payments from the same wallet arrive at the same moment and the balance covers only one (hard case 4),
+  * **When** both try to hold funds,
+  * **Then** one reaches `FUNDS_HELD`, the other is `REJECTED` for insufficient funds, and the balance never goes negative.
+
+#### FR-13: Timeout Becomes Unknown and Is Re-queried
+* **Priority:** Must
+* **User Story:** As the system, I want a payment with no biller answer to become `UNKNOWN` and be re-queried so that money is never lost or returned too early.
+* **Acceptance Criteria:**
+  * **Given** ElectroCo takes 12 seconds to answer (hard case 2),
+  * **When** the 10-second timeout passes,
+  * **Then** the payment becomes `UNKNOWN`, the money stays held, and the customer is told the payment is being processed.
+  * **Given** a payment in `UNKNOWN`,
+  * **When** the retry schedule runs (after 1, 5 and 15 minutes),
+  * **Then** the biller is re-queried and the payment moves to `COMPLETED` or `FAILED` as soon as the biller gives an answer.
+  * **Given** all 3 re-queries get no answer,
+  * **When** the last retry ends,
+  * **Then** the payment stays `UNKNOWN` with the money held and waits for the nightly reconciliation.
+
+#### FR-14: Asynchronous TopUpNet Callbacks
+* **Priority:** Must
+* **User Story:** As the system, I want to accept TopUpNet's asynchronous callbacks and ignore duplicates so that a mobile top-up completes exactly once.
+* **Acceptance Criteria:**
+  * **Given** TopUpNet replied "accepted" and the payment is `SENT_TO_BILLER`,
+  * **When** TopUpNet calls the callback URL with "success" and the payment reference,
+  * **Then** the payment becomes `COMPLETED` and the hold is captured.
+  * **Given** the payment is already `COMPLETED`,
+  * **When** TopUpNet calls the callback again with "success" (hard case 6),
+  * **Then** nothing changes, no second charge happens, the duplicate is logged, and the callback still gets a success response.
+  * **Given** a callback with an unknown payment reference,
+  * **When** it arrives,
+  * **Then** the system rejects it and logs it for support.
+
+#### FR-15: Multiple Billers Behind One Interface
+* **Priority:** Must
+* **User Story:** As the engineering team, I want each biller hidden behind one common interface so that payments work the same for ElectroCo, AquaCo and TopUpNet and a new biller does not change existing modules.
+* **Acceptance Criteria:**
+  * **Given** ElectroCo (REST/JSON), AquaCo (SOAP/XML) and TopUpNet (async REST) are configured,
+  * **When** a payment is made to each,
+  * **Then** the payment module uses the same inquiry and payment operations for all three, and only the biller adapters know each protocol, field names and error codes.
+  * **Given** AquaCo receives an amount above the bill amount,
+  * **When** it rejects the payment,
+  * **Then** its error code is translated into a common "amount exceeds bill" failure reason.
+  * **Given** a new biller is added (hard case 8),
+  * **When** the change is merged,
+  * **Then** only a new adapter in the integration module and configuration were added; no other module's code changed.
+  * NetCo (daily CSV batch) is optional for Phase 2 and is designed for, but not required.
+
 ### 3.3 Fees, Support & Reconciliation (FR-16, FR-17, FR-20, FR-26, FR-27, FR-28)
 <!-- Owner: Design (#4) — Do not edit other sections -->
 
