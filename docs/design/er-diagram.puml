@@ -49,9 +49,8 @@ package "accounts" {
     * id : UUID <<PK>>
     --
     * owner_type : VARCHAR(15)  ' CUSTOMER | AGENT | PAYLINK_FEES
-    * owner_id : UUID
     * currency : CHAR(3) = 'EGP'
-    * version : BIGINT  ' row locked (SELECT ... FOR UPDATE) during hold
+    .. locked with SELECT ... FOR UPDATE during a hold ..
   }
 
   entity ledger_entry {
@@ -69,7 +68,6 @@ package "accounts" {
     * id : UUID <<PK>>
     --
     * wallet_id : UUID <<FK>>
-    * payment_ref : VARCHAR(40) <<UNIQUE>>
     * amount : NUMERIC(19,2)
     * status : VARCHAR(10)  ' ACTIVE | CAPTURED | RELEASED
     * created_at : TIMESTAMPTZ

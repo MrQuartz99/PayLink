@@ -62,7 +62,6 @@ package accounts {
   class Wallet {
     +id : UUID
     +ownerType : WalletOwnerType
-    +ownerId : UUID
     +currency : String
     +availableBalance() : Money
     +heldBalance() : Money
@@ -81,7 +80,6 @@ package accounts {
   class Hold {
     +id : UUID
     +walletId : UUID
-    +paymentRef : String
     +amount : Money
     +status : HoldStatus
   }
