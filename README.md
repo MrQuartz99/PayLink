@@ -1,5 +1,7 @@
 # PayLink
 
+[![CI](https://github.com/MrQuartz99/PayLink/actions/workflows/ci.yml/badge.svg)](https://github.com/MrQuartz99/PayLink/actions/workflows/ci.yml)
+
 A bill-payment and digital-wallet backend: customers pay utility bills (electricity, water, mobile
 top-up, internet) from a wallet, through billers with very different APIs, without ever being charged
 twice or losing money when a biller is slow, down or answers late.
@@ -101,6 +103,7 @@ Open the `frontend/` folder in VS Code or WebStorm.
 | Open a SQL shell | `docker exec -it paylink-postgres psql -U paylink -d paylink` |
 | Backend tests | `cd backend && ./mvnw test` |
 | Full backend check (what CI runs) | `cd backend && ./mvnw verify` |
+| Backend lint check / auto-format | `cd backend && ./mvnw spotless:check` / `./mvnw spotless:apply` |
 | Build the backend jar | `cd backend && ./mvnw package` |
 | Frontend dev server | `cd frontend && npm run dev` |
 | Frontend lint / build | `cd frontend && npm run lint && npm run build` |
