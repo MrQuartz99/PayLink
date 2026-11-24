@@ -211,11 +211,126 @@ Because PayLink holds customer funds in digital wallets, financial correctness a
 ### 3.4 Fraud Checks, Notifications, Admin & Audit (FR-18, FR-19, FR-21 to FR-25)
 <!-- Owner: Quality & DevOps (#4) — Do not edit other sections -->
 
+#### FR-18: Enforce Single-Payment and Daily Payment Limits
+* **Priority:** Must
+* **User Story:** As the system, I want to reject payments that exceed the configured single-payment limit or the customer's daily payment limit with a clear reason so that PayLink complies with risk controls and protects customer accounts.
+* **Acceptance Criteria:**
+  * **Given** a customer submits a payment with an amount below `5.00 EGP` or above `10,000.00 EGP` (configured single-payment bounds),
+  * **When** the fraud-check chain evaluates the payment,
+  * **Then** the payment transitions from `INITIATED` to `REJECTED` with a clear reason ("amount outside single-payment limits"), no funds are held, and no call is made to the biller.
+  * **Given** a `BASIC` customer (configured daily limit `5,000.00 EGP`) has already paid `4,800.00 EGP` today and submits a new payment of `350.00 EGP`,
+  * **When** the fraud-check chain evaluates the payment using today's total,
+  * **Then** the payment is `REJECTED` with a clear reason ("daily payment limit exceeded"), no funds are held, and the rejection is recorded in the payment history.
+  * **Given** a `VERIFIED` customer (configured daily limit `30,000.00 EGP`) has paid `10,000.00 EGP` today and submits a valid payment of `5,000.00 EGP`,
+  * **When** the fraud-check chain evaluates the payment,
+  * **Then** the daily-limit check passes and the payment proceeds to `FUNDS_HELD`.
+
+#### FR-19: Velocity Limit and Temporary Account Block
+* **Priority:** Should
+* **User Story:** As the system, I want to temporarily block an account for 10 minutes when it attempts more than 5 payments within 60 seconds so that automated abuse and rapid fraud attempts are stopped.
+* **Acceptance Criteria:**
+  * **Given** a customer account has already submitted `5` payments within the last `60` seconds (configured velocity window and threshold),
+  * **When** the customer submits a 6th payment within the same 60-second window,
+  * **Then** the payment is `REJECTED` with a clear reason ("velocity limit exceeded; account blocked for 10 minutes"), no funds are held, the account is blocked for `10` minutes, and an audit log entry is recorded.
+  * **Given** an account is under an active 10-minute velocity block,
+  * **When** the customer attempts another payment before the 10 minutes elapse,
+  * **Then** the payment is `REJECTED` with a clear "account temporarily blocked" reason and no funds are held.
+  * **Given** the 10-minute temporary block period has elapsed and no manual block is active,
+  * **When** the customer submits a valid payment,
+  * **Then** the velocity check passes and the payment is allowed to proceed.
+
+#### FR-21: Support Block and Unblock Customer Account
+* **Priority:** Should
+* **User Story:** As a support employee, I want to block and unblock a customer account with a documented reason so that I can respond to suspected fraud or customer requests.
+* **Acceptance Criteria:**
+  * **Given** an authenticated user with the `SUPPORT` (or `ADMIN`) role selects an active customer account and provides a reason,
+  * **When** they submit a block-account request,
+  * **Then** the account status becomes blocked, an audit log entry is recorded (who, when, why), and any subsequent payment attempt from that account is `REJECTED` with a clear "account is blocked" reason without holding funds.
+  * **Given** an account is currently blocked,
+  * **When** an authorized support employee submits an unblock request with a reason,
+  * **Then** the account status returns to active, an audit log entry is recorded (who, when, why), and the customer can initiate payments again.
+  * **Given** an authenticated regular customer attempts to call the block or unblock endpoint,
+  * **When** the request is received,
+  * **Then** the system denies access with an authorization error and leaves the account unchanged.
+
+#### FR-22: SMS and Push Notifications on Payment Completion and Failure
+* **Priority:** Must
+* **User Story:** As a customer, I want to receive both an SMS and a push notification whenever my payment completes or fails so that I immediately know the outcome and status of my money.
+* **Acceptance Criteria:**
+  * **Given** a payment transitions to `COMPLETED`,
+  * **When** the payment-completed event is published to the Notifications module,
+  * **Then** the system sends both an SMS and a push notification rendered from message templates containing the payment reference, biller name, bill amount, service fee, and total charged.
+  * **Given** a payment transitions to `FAILED` and its hold is released (`REFUNDED`, e.g. AquaCo refusal in hard case 3),
+  * **When** the payment-failed/refunded event is published,
+  * **Then** the system sends both an SMS and a push notification containing the payment reference, the clear failure reason, and confirmation that the held funds were returned to the wallet.
+
+#### FR-23: Retry Failed Notifications and Mark Undelivered
+* **Priority:** Should
+* **User Story:** As the system, I want failed SMS, email, or push notifications to be retried up to 3 times and then marked undelivered without affecting the payment so that transient provider outages do not break payments or lose visibility.
+* **Acceptance Criteria:**
+  * **Given** a payment completes while the SMS provider is down (hard case 5),
+  * **When** the initial SMS dispatch fails,
+  * **Then** the payment remains `COMPLETED` (never rolled back), and the Notifications module retries sending the SMS up to `3` times.
+  * **Given** all `3` retry attempts for a notification fail,
+  * **When** the final attempt fails,
+  * **Then** the notification record is marked `UNDELIVERED` with the failure details logged for support visibility, and no further retries are scheduled.
+  * **Given** a notification fails initially but succeeds on the 2nd retry attempt,
+  * **When** the provider accepts the message,
+  * **Then** the notification status is updated to `DELIVERED` and remaining retries are cancelled.
+
+#### FR-24: Admin Configuration of Fees and Limits Without Redeploying
+* **Priority:** Should
+* **User Story:** As an admin, I want to edit fee rules, promotion periods, and transaction limits dynamically without redeploying the application so that PayLink can react quickly to business or regulatory changes.
+* **Acceptance Criteria:**
+  * **Given** an authenticated user with the `ADMIN` role updates a fee rule (fixed, percentage/minimum, tiered, or a promotion start/end date for one biller) or a limit rule (daily limit, single-payment min/max, or velocity threshold/duration),
+  * **When** the valid configuration change is saved,
+  * **Then** the new values take effect immediately for all subsequent bill inquiries and payments without restarting or redeploying the backend, while in-flight and completed payments keep the fee and total recorded when they were created, and an audit log entry is written.
+  * **Given** an admin submits invalid configuration values (such as a negative fee, a minimum greater than maximum, or an end date before the start date),
+  * **When** the request is validated,
+  * **Then** the system rejects the change with a validation error and keeps the previous configuration intact.
+  * **Given** a non-admin user attempts to modify fee or limit configuration,
+  * **When** they call the configuration endpoint,
+  * **Then** the system denies access with an authorization error.
+
+#### FR-25: Immutable Audit Log for Money Movements and Admin Actions
+* **Priority:** Must
+* **User Story:** As a compliance and operations stakeholder, I want every money movement and admin or support action written to an append-only audit log so that PayLink can prove who did what, when, and why for 100% of sensitive events.
+* **Acceptance Criteria:**
+  * **Given** any money movement occurs (wallet top-up, fund hold, hold capture/charge, hold release/refund, fee income credit, or agent commission credit),
+  * **When** the operation is recorded,
+  * **Then** an immutable entry is appended to the `audit` module's `audit_log` capturing the actor (`who`), UTC timestamp (`when`), action type, entity/payment reference, exact `BigDecimal` amount, and reason/context (`why`).
+  * **Given** any admin or support action occurs (adding/editing/disabling a biller, editing fees/limits/promotions, upgrading verification level, blocking/unblocking an account, or approving a refund),
+  * **When** the action completes,
+  * **Then** an immutable audit entry is appended with the admin/support actor ID, timestamp, target entity, and reason/change summary.
+  * **Given** an existing audit log entry has been written,
+  * **When** any operation attempts to modify or delete it,
+  * **Then** the system rejects the modification so the audit trail remains strictly append-only.
+
 ---
 
 ## 4. Non-Functional Requirements (NFRs)
 <!-- Owner: Quality & DevOps (#5) -->
-_To be filled by Quality & DevOps Lead._
+
+Every non-functional requirement below defines a **concrete target number** and the **exact test, tool, or CI check** that proves it in Phase 2.
+
+| ID | Quality Attribute | Measurable Target | How It Is Measured & Proven (Phase 2) |
+| :--- | :--- | :--- | :--- |
+| **NFR-1** | **Correctness** | **0** double charges, **0** negative wallet balances, and **0** rounding errors (`BigDecimal` / `NUMERIC(19,2)`) across duplicate and concurrency tests; **100%** of wallet balances equal the sum of ledger entries. | Automated JUnit 5 + Testcontainers (PostgreSQL) integration tests: `HardCase1_DuplicateRequestTest` (idempotency unique key), `HardCase4_ConcurrentWalletHoldTest` (pessimistic `SELECT ... FOR UPDATE` row lock under parallel threads), and `HardCase6_DuplicateCallbackTest`, executed on every push via `./mvnw -B verify` in CI. |
+| **NFR-2** | **Performance** | Sustain **≥ 100 payments/second** for **60 consecutive seconds** (≥ 6,000 payments) against the mock billers, with **< 1% unexpected error rate** and **p95 latency ≤ 500 ms** for fast synchronous billers (ElectroCo). | Automated **k6** load test (`perf/payment-load.js`) executed against the full Docker Compose stack (backend + PostgreSQL + mock billers), producing a saved summary report with sustained RPS, p95 latency, and error rate. |
+| **NFR-3** | **Resilience** | **0% failure spillover** to healthy billers when one biller is down; live biller calls time out at **10 seconds** (transitioning to `UNKNOWN` with retries at **1, 5, and 15 minutes**); **100%** of payments still complete when the SMS/notification provider is down (retried **3 times**, then `UNDELIVERED`). | Per-biller **Resilience4j** TimeLimiter/Bulkhead/CircuitBreaker isolation verified by fault-injecting mock biller integration tests: `HardCase2_BillerTimeoutTest` (12 s ElectroCo delay), `HardCase5_SmsProviderDownTest`, and a cross-biller outage test confirming AquaCo/TopUpNet succeed while ElectroCo is unavailable. |
+| **NFR-4** | **Modifiability** | Adding a new biller or applying the Phase 2 ElectroCo API v2 change touches **0 files** outside `com.paylink.integration.<biller>` and configuration; **0** module boundary violations or dependency cycles across all 9 modules. | Enforced automatically on every PR by Spring Modulith's `ModularityTests` (`ApplicationModules.of(BackendApplication.class).verify()`), validated by `HardCase8_NewBillerIntegrationTest`, and audited via `git diff --stat` on the ElectroCo v2 PR. |
+| **NFR-5** | **Auditability** | **100%** of money movements (top-ups, holds, captures, releases/refunds, fee credits, commissions) and **100%** of admin/support actions write an append-only `audit_log` entry recording **who**, **when** (UTC), and **why**; **0** audit entries updated or deleted. | Integration tests asserting (a) exactly one `audit.audit_log` row per `accounts.ledger_entry` row across all payment flows, and (b) exactly one `audit_log` row per admin/support action (FR-6 biller/service changes, FR-21 block/unblock, FR-24 fee/limit edits), each with non-null `who`/`when`/`why`; plus repository tests confirming append-only behavior (no update/delete), run in `./mvnw -B verify`. |
+| **NFR-6** | **Testability** | **≥ 70% line coverage** on domain logic packages (`com.paylink.*.domain..`), **8/8** hard cases covered by automated tests, and **0** lint errors on backend and frontend. | **JaCoCo** Maven plugin (`jacoco:check` + HTML/XML report) enforcing the ≥ 70% domain coverage gate in GitHub Actions CI, alongside backend linter, frontend `oxlint`, and `./mvnw -B verify` configured as required status checks on `main`. |
+| **NFR-7** | **Security & Operational Hygiene** | **0** committed secrets or `.env` files; **100%** of admin/support endpoints reject unauthorized roles (`403 Forbidden`); backend container runs with a **non-root** user (`UID ≠ 0`) and passes `/actuator/health` probes. | MockMvc authorization tests on admin/support endpoints (FR-6, FR-21, FR-24), Dockerfile non-root `USER` + Docker Compose healthcheck verification in CI, and mandatory PR checklist review before merge. |
+
+### NFR Verification Notes (Phase 2 Plan)
+* **Correctness (NFR-1):** Enforced at the database layer via unique idempotency keys, `NUMERIC(19,2)` columns, append-only `ledger_entry` deltas, and pessimistic row locking (`SELECT ... FOR UPDATE`) on `wallet`, matching [ADR-0001](adr/0001-architecture-style.md).
+* **Performance (NFR-2):** Measured with **k6** against containerized mock billers using realistic multi-wallet test data so wallet-level locking does not artificially serialize unrelated customers while still validating DB pool and JVM throughput.
+* **Resilience (NFR-3):** Each biller adapter owns an isolated Resilience4j configuration so slow or failing external calls cannot exhaust shared threads or block other billers; notification dispatch runs asynchronously via domain events (and a message broker in Phase 2).
+* **Modifiability (NFR-4):** Guaranteed structurally by the hexagonal `BillerGateway` port + `BillerGatewayFactory` inside `com.paylink.integration`, checked on every build by `ModularityTests`.
+* **Auditability (NFR-5):** Centralized in the dedicated `audit` module (`audit_log` table) consuming domain events from `accounts`, `payments`, `catalog`, and `fees` so compliance can be proven from one table.
+* **Testability (NFR-6):** Pure Java domain classes (`*.domain` with no Spring/JPA dependencies per ADR-0001) allow fast TDD unit tests alongside Testcontainers integration tests, with JaCoCo reporting coverage directly in GitHub Actions.
+* **Security & Operational Hygiene (NFR-7):** Configuration overrides live in git-ignored `.env` files (documented in `.env.example`), role checks are tested in MockMvc, and containers drop root privileges by default.
 
 ---
 

@@ -49,12 +49,8 @@ You do **not** need to install Maven.
 git clone https://github.com/MrQuartz99/PayLink.git
 cd PayLink
 
-# 1. Start the database
-docker compose up -d postgres
-
-# 2. Start the backend (http://localhost:8080)
-cd backend
-./mvnw spring-boot:run          # Windows PowerShell: .\mvnw.cmd spring-boot:run
+# Build and start PostgreSQL + the backend (http://localhost:8080)
+docker compose up -d --build
 ```
 
 Check it is alive:
@@ -62,6 +58,14 @@ Check it is alive:
 ```bash
 curl http://localhost:8080/actuator/health
 # {"groups":["liveness","readiness"],"status":"UP"}
+```
+
+To run the backend directly on your host during development (with hot reload / IDE debugging) instead of inside Docker:
+
+```bash
+docker compose up -d postgres
+cd backend
+./mvnw spring-boot:run          # Windows PowerShell: .\mvnw.cmd spring-boot:run
 ```
 
 Optional, the frontend (http://localhost:5173) in a second terminal:
@@ -73,9 +77,6 @@ npm run dev
 ```
 
 In development Vite forwards `/api/*` and `/actuator/*` to the backend on port 8080, so no CORS setup is needed.
-
-> When the backend and mock billers are added to `docker-compose.yml`, the whole stack will start with
-> `docker compose up -d --build`.
 
 ---
 
