@@ -1,110 +1,160 @@
-@startuml use-case-diagram
-' PayLink - complete Phase 1 use-case diagram (FR-1 to FR-28)
+@startuml
+title PayLink - Use Case Diagram
+
 left to right direction
 skinparam packageStyle rectangle
 skinparam shadowing false
-skinparam usecase {
-  BackgroundColor White
-  BorderColor #333333
-  ArrowColor #555555
-}
 
 actor Customer
 actor Agent
-actor Admin
 actor "Support Employee" as Support
-actor "Biller System" as Biller
-actor "Notification Provider" as Notify
+actor Admin
+actor "Biller Systems\n(ElectroCo, AquaCo, TopUpNet)" as Biller
+actor "Card Payment Simulator" as Card
+actor "SMS Gateway" as SMS
+actor "Push Notification Service" as Push
 
-rectangle "PayLink Backend" {
-  usecase "FR-1\nRegister customer" as UC1
-  usecase "FR-2\nUpgrade customer\nverification" as UC2
-  usecase "FR-3\nView wallet balance\nand transaction history" as UC3
-  usecase "FR-4\nTop up wallet" as UC4
-  usecase "FR-5\nRecord money movement\nin the ledger" as UC5
-  usecase "FR-6\nManage billers\nand services" as UC6
-  usecase "FR-7\nBrowse active billers\nand required fields" as UC7
-  usecase "FR-8\nInquire about a bill\nand view fee/total" as UC8
-  usecase "FR-9\nPay a bill from\nthe wallet" as UC9
-  usecase "FR-10\nHandle idempotent\npayment requests" as UC10
-  usecase "FR-11\nEnforce payment\nlife cycle" as UC11
-  usecase "FR-12\nHold and release\npayment funds" as UC12
-  usecase "FR-13\nHandle timeout and\nretry Unknown payments" as UC13
-  usecase "FR-14\nReceive asynchronous\nbiller callbacks" as UC14
-  usecase "FR-15\nIntegrate billers through\na common interface" as UC15
-  usecase "FR-16\nCalculate service fees\nand apply promotions" as UC16
-  usecase "FR-17\nPay on behalf of a customer\nand credit agent commission" as UC17
-  usecase "FR-18\nEnforce payment\nand daily limits" as UC18
-  usecase "FR-19\nApply velocity limit\nand temporary block" as UC19
-  usecase "FR-20\nSearch payment by reference\nand view full history" as UC20
-  usecase "FR-21\nBlock or unblock\na customer account" as UC21
-  usecase "FR-22\nSend SMS and push\non completion/failure" as UC22
-  usecase "FR-23\nRetry failed notifications" as UC23
-  usecase "FR-24\nConfigure fees, promotions\nand limits" as UC24
-  usecase "FR-25\nWrite append-only\naudit records" as UC25
-  usecase "FR-26\nReconcile settlement file\nand produce daily report" as UC26
-  usecase "FR-27\nRequest and review\na customer refund" as UC27
-  usecase "FR-28\nView daily payment\nand financial totals" as UC28
+rectangle "PayLink System" {
+
+    package "Customer and Wallet" {
+        usecase "Register Customer\n[FR-1]" as UC01
+        usecase "Upgrade Verification\n[FR-2]" as UC02
+        usecase "View Wallet Balance\nand Transaction History\n[FR-3]" as UC03
+        usecase "Top Up Wallet\n[FR-4]" as UC04
+        usecase "Record Ledger Entry\nand Calculate Balance\n[FR-5]" as UC05
+        usecase "Browse Billers and\nRequired Input Fields\n[FR-7]" as UC07
+    }
+
+    package "Bill Payment and Integration" {
+        usecase "Manage Billers and Services\n[FR-6]" as UC06
+        usecase "Perform Bill Inquiry\nand Display Amount, Fee and Total\n[FR-8]" as UC08
+        usecase "Pay a Bill from Wallet\n[FR-9]" as UC09
+        usecase "Enforce Idempotency\n[FR-10]" as UC10
+        usecase "Enforce Payment Lifecycle\n[FR-11]" as UC11
+        usecase "Hold and Release Wallet Funds\n[FR-12]" as UC12
+        usecase "Handle Timeout and Retry\nUnknown Payments\n[FR-13]" as UC13
+        usecase "Receive Biller Callbacks\nand Ignore Duplicates\n[FR-14]" as UC14
+        usecase "Use Supported Biller Integrations\n[FR-15]" as UC15
+        usecase "Calculate Fees and Apply\nPromotions\n[FR-16]" as UC16
+        usecase "Pay on Behalf of Customer\n[FR-17]" as UC17
+        usecase "Calculate Agent Commission\n[FR-17]" as UC17C
+        usecase "Check Single and Daily\nPayment Limits\n[FR-18]" as UC18
+        usecase "Enforce Velocity Rule\n[FR-19]" as UC19
+    }
+
+    package "Support and Reconciliation" {
+        usecase "Search Payment by Reference\nand View Full History\n[FR-20]" as UC20
+        usecase "Block or Unblock Account\n[FR-21]" as UC21
+        usecase "Send SMS and Push Notifications\non Payment Completion or Failure\n[FR-22]" as UC22
+        usecase "Retry Failed Notifications\n3 Times\n[FR-23]" as UC23
+        usecase "Generate Daily Reconciliation Report\n[FR-26]" as UC26
+        usecase "Import Settlement File" as UC26I
+        usecase "Compare Payments and\nIdentify Differences" as UC26C
+        usecase "Request Refund for\nCompleted Payment\n[FR-27]" as UC27
+        usecase "Review and Approve or\nReject Refund Request\n[FR-27]" as UC27B
+        usecase "Issue Approved Refund\nto Customer Wallet\n[FR-27]" as UC27R
+    }
+
+    package "Administration and Reporting" {
+        usecase "Configure Fees and Limits\nWithout Redeployment\n[FR-24]" as UC24
+        usecase "Record Audit Log\n[FR-25]" as UC25
+        usecase "View Daily Payment and\nFinancial Totals\n[FR-28]" as UC28
+    }
 }
 
-Customer --> UC1
-Customer --> UC2
-Admin --> UC2
-Support --> UC2
-Customer --> UC3
-Customer --> UC4
-Agent --> UC4
-Customer --> UC7
-Customer --> UC8
-Customer --> UC9
-Customer --> UC27
-Agent --> UC17
-Agent --> UC7
-Agent --> UC8
-Admin --> UC6
-Admin --> UC24
-Admin --> UC28
-Support --> UC20
-Support --> UC21
-Support --> UC26
-Support --> UC27
-Biller --> UC8
-Biller --> UC9
-Biller --> UC14
-Biller --> UC26
-Notify --> UC22
-Notify --> UC23
+' Customer interactions
+Customer -- UC01
+Customer -- UC02
+Customer -- UC03
+Customer -- UC04
+Customer -- UC07
+Customer -- UC08
+Customer -- UC09
+Customer -- UC27
 
-' Included behaviour: payment, fees, ledger, fraud and state rules.
-UC4 .> UC5 : <<include>>
-UC4 .> UC25 : <<include>>
-UC8 .> UC15 : <<include>>
-UC8 .> UC16 : <<include>>
-UC9 .> UC10 : <<include>>
-UC9 .> UC11 : <<include>>
-UC9 .> UC12 : <<include>>
-UC9 .> UC18 : <<include>>
-UC9 .> UC19 : <<include>>
-UC9 .> UC15 : <<include>>
-UC9 .> UC25 : <<include>>
-UC9 .> UC5 : <<include>>
-UC9 .> UC22 : <<include>>
-UC12 .> UC5 : <<include>>
-UC17 .> UC9 : <<include>>
-UC17 .> UC16 : <<include>>
-UC17 .> UC5 : <<include>>
-UC13 .> UC11 : <<include>>
-UC14 .> UC11 : <<include>>
-UC6 .> UC25 : <<include>>
-UC21 .> UC25 : <<include>>
-UC24 .> UC25 : <<include>>
-UC26 .> UC25 : <<include>>
-UC27 .> UC25 : <<include>>
-UC23 .> UC22 : <<extend>>
+' Agent interactions
+Agent -- UC04
+Agent -- UC17
 
-note bottom of UC27
-  FR-27 uses a separate RefundRequest.
-  Approving it does not add a COMPLETED -> REFUNDED
-  transition to the payment state machine.
+' Support interactions
+Support -- UC20
+Support -- UC21
+Support -- UC27B
+
+' Administrator interactions
+Admin -- UC06
+Admin -- UC24
+Admin -- UC28
+
+' External integrations
+Card -- UC04
+Biller -- UC08
+Biller -- UC09
+Biller -- UC15
+Biller -- UC26
+Biller -- UC14
+
+SMS -- UC22
+Push -- UC22
+
+' Payment processing includes
+UC09 ..> UC10 : <<include>>
+UC09 ..> UC11 : <<include>>
+UC09 ..> UC12 : <<include>>
+UC09 ..> UC15 : <<include>>
+UC09 ..> UC16 : <<include>>
+UC09 ..> UC18 : <<include>>
+UC09 ..> UC19 : <<include>>
+UC09 ..> UC05 : <<include>>
+UC09 ..> UC22 : <<include>>
+
+' Bill inquiry includes fee calculation
+UC08 ..> UC16 : <<include>>
+
+' Agent payment includes normal payment and commission
+UC17 ..> UC09 : <<include>>
+UC17 ..> UC17C : <<include>>
+
+' Conditional payment flows
+UC13 ..> UC09 : <<extend>>
+UC14 ..> UC09 : <<extend>>
+
+' Wallet ledger
+UC04 ..> UC05 : <<include>>
+UC27R ..> UC05 : <<include>>
+
+' Notification retries
+UC23 ..> UC22 : <<extend>>
+
+' Reconciliation
+UC26 ..> UC26I : <<include>>
+UC26 ..> UC26C : <<include>>
+
+' Refund approval
+UC27B ..> UC27R : <<extend>>
+
+' Audit logging
+UC04 ..> UC25 : <<include>>
+UC06 ..> UC25 : <<include>>
+UC09 ..> UC25 : <<include>>
+UC21 ..> UC25 : <<include>>
+UC24 ..> UC25 : <<include>>
+UC27R ..> UC25 : <<include>>
+
+note right of UC13
+  Timeout after 10 seconds.
+  Retry after 1, 5 and 15 minutes.
 end note
+
+note right of UC25
+  Every money movement and
+  admin action is audited.
+end note
+
+note right of UC27R
+  The original Payment remains COMPLETED.
+  Refund is recorded as a separate
+  wallet ledger entry.
+end note
+
 @enduml
