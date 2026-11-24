@@ -1,0 +1,25 @@
+# Build output
+target/
+*.jar
+*.log
+
+# IDE and editor files
+.idea/
+.vscode/
+.vs/
+*.iml
+*.ipr
+*.iws
+.classpath
+.project
+.settings/
+
+# Git and OS metadata
+.git/
+.gitignore
+.DS_Store
+Thumbs.db
+
+# Local secrets
+.env
+.env.*
