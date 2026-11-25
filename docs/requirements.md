@@ -207,6 +207,116 @@ Because PayLink holds customer funds in digital wallets, financial correctness a
 
 ### 3.3 Fees, Support & Reconciliation (FR-16, FR-17, FR-20, FR-26, FR-27, FR-28)
 <!-- Owner: Design (#4) — Do not edit other sections -->
+#### FR-16: Calculate Service Fees and Apply Promotions
+* **Priority:** Must
+* **User Story:** As a customer, I want PayLink to calculate the service fee according to the selected biller, service and amount, including any active promotion, so that I can see the correct total before confirming a payment.
+* **Acceptance Criteria:**
+  * **Given** an electricity or water bill inquiry for `350.00 EGP`,
+  * **When** the fee is calculated,
+  * **Then** the service fee is `2.50 EGP` and the displayed total is `352.50 EGP`.
+  * **Given** a mobile top-up inquiry for `50.00 EGP`,
+  * **When** the fee is calculated using the configured `1.5%` rate and `1.00 EGP` minimum,
+  * **Then** the service fee is `1.00 EGP` and the total is `51.00 EGP`.
+  * **Given** an internet bill inquiry,
+  * **When** the amount is `200.00 EGP` or less, or above `200.00 EGP`,
+  * **Then** the fee is respectively `2.00 EGP` or `4.00 EGP`.
+  * **Given** a promotion is configured for one selected biller with a start and end date,
+  * **When** a fee quote for that biller is requested during the configured promotion period,
+  * **Then** the service fee is `0.00 EGP`; other billers and requests outside that period continue to use their configured fee rules.
+  * **Given** any fee is calculated,
+  * **When** the amount and fee are processed,
+  * **Then** the calculation uses exact decimal arithmetic (`BigDecimal` in the backend), never `float` or `double`, and the inquiry returns the bill amount, fee and total separately.
+
+#### FR-17: Agent Pays on Behalf of a Customer and Earns Commission
+* **Priority:** Should
+* **User Story:** As a PayLink agent, I want to submit a bill payment on behalf of a customer so that the customer can pay at my shop and I can earn the configured commission.
+* **Acceptance Criteria:**
+  * **Given** an authenticated agent, a customer and a valid bill inquiry,
+  * **When** the agent submits the payment through the PayLink terminal,
+  * **Then** the payment is associated with both the customer and the agent and follows the same payment life cycle and biller integration rules as a customer-initiated payment.
+  * **Given** the bill payment reaches `COMPLETED`,
+  * **When** the commission is calculated,
+  * **Then** the agent earns `40%` of the service fee and the commission is credited to the agent's wallet through a `COMMISSION` ledger entry.
+  * **Given** the payment is `INITIATED`, `FUNDS_HELD`, `SENT_TO_BILLER`, `UNKNOWN`, `FAILED` or `REJECTED`,
+  * **When** commission processing is evaluated,
+  * **Then** no commission is credited until the payment is confirmed as `COMPLETED`.
+  * **Given** a payment has already credited the agent's commission,
+  * **When** the same completion result is received again,
+  * **Then** the system does not create a duplicate commission ledger entry.
+
+#### FR-20: Support Searches a Payment by Reference and Views Its History
+* **Priority:** Must
+* **User Story:** As a support employee, I want to search for a payment using its unique reference and view its full history so that I can investigate customer issues accurately.
+* **Acceptance Criteria:**
+  * **Given** an authenticated staff user with the `SUPPORT` role and a valid payment reference,
+  * **When** the user searches for that reference,
+  * **Then** the system returns the matching payment details, including its reference, customer/agent association, biller, bill amount, fee, total and current payment status.
+  * **Given** the payment has recorded state transitions,
+  * **When** the support employee opens its history,
+  * **Then** the system displays the chronological `PaymentEvent` records, including the previous state, new state, reason and timestamp for each recorded transition.
+  * **Given** the supplied reference does not exist,
+  * **When** the support employee searches for it,
+  * **Then** the system returns a clear not-found response and does not display another payment's information.
+  * **Given** a user without the `SUPPORT` role attempts to use the support search,
+  * **When** the request is authorized,
+  * **Then** the system denies access.
+
+#### FR-26: Produce a Daily Reconciliation Report from a Settlement File
+* **Priority:** Should
+* **User Story:** As a support employee, I want PayLink to compare its payment records with each biller's settlement file and produce a daily reconciliation report so that discrepancies can be identified and investigated.
+* **Acceptance Criteria:**
+  * **Given** a biller's settlement file for a business date has been received,
+  * **When** the daily reconciliation job imports and processes the file,
+  * **Then** the system compares the settlement records with PayLink payments using the payment reference, amount and biller result/status.
+  * **Given** the two sources contain a missing payment, a status mismatch or an amount mismatch,
+  * **When** reconciliation completes,
+  * **Then** the report records the affected payment reference and the appropriate difference type (`MISSING_IN_PAYLINK`, `MISSING_IN_SETTLEMENT`, `STATUS_MISMATCH` or `AMOUNT_MISMATCH`).
+  * **Given** the settlement file lists a payment as received while PayLink has that payment recorded as `FAILED` (hard case 7),
+  * **When** the file is reconciled,
+  * **Then** the discrepancy is flagged in the report for support review; the system does not silently overwrite the payment history based only on the mismatch.
+  * **Given** a daily report has been generated,
+  * **When** an authorized support employee reviews it,
+  * **Then** the employee can identify the file, business date, biller and each recorded difference.
+
+#### FR-27: Customer Requests a Refund and Support Approves It
+* **Priority:** Could
+* **User Story:** As a customer, I want to request a refund for a completed payment so that a support employee can review the request and approve an eligible refund.
+* **Acceptance Criteria:**
+  * **Given** the customer owns a payment whose status is `COMPLETED`,
+  * **When** the customer submits a refund request for its payment reference,
+  * **Then** the system creates a separate `RefundRequest` with status `PENDING` and links it to the original payment.
+  * **Given** a pending refund request is reviewed by an authenticated support employee,
+  * **When** the support employee approves it,
+  * **Then** the request becomes `APPROVED`, the approved refund amount is credited to the original payer's wallet through a `REFUND` ledger entry, and an audit record is written.
+  * **Given** a pending refund request is reviewed by an authenticated support employee,
+  * **When** the support employee declines it,
+  * **Then** the request becomes `DECLINED`, no refund ledger entry is created, and the customer payment remains unchanged.
+  * **Given** a refund request has already been approved,
+  * **When** another approval attempt is submitted,
+  * **Then** no second refund credit or duplicate `REFUND` ledger entry is created.
+  * **Given** a refund request is submitted or approved for a `COMPLETED` payment,
+  * **When** the operation is recorded,
+  * **Then** the payment remains in `COMPLETED`; the refund is represented by the separate `RefundRequest` and wallet ledger entry, not by a `COMPLETED` to `REFUNDED` payment-state transition.
+
+  **Design note to confirm before implementation:** The brief does not specify partial refunds or whether an already-paid agent commission is reversed after an approved customer refund. This story assumes the approved refund amount is the original payment total; the team should confirm the commission-reversal policy with Architecture before implementing FR-27.
+
+#### FR-28: Admin Views Daily Payment and Financial Totals
+* **Priority:** Could
+* **User Story:** As a PayLink admin, I want to view daily payment and financial totals so that I can monitor transaction volume, fee income, agent commissions and biller failures.
+* **Acceptance Criteria:**
+  * **Given** an authenticated staff user with the `ADMIN` role and a requested business date,
+  * **When** the admin opens the daily totals view,
+  * **Then** the system displays the number of payments and the total service fees earned for that date.
+  * **Given** agents received commissions for completed payments on the requested date,
+  * **When** the daily totals are calculated,
+  * **Then** the system displays the total commissions credited to agent wallets for that date.
+  * **Given** payments failed for one or more billers on the requested date,
+  * **When** the admin views the report,
+  * **Then** the system displays the failure count grouped by biller.
+  * **Given** a user without the `ADMIN` role requests the daily totals,
+  * **When** the request is authorized,
+  * **Then** the system denies access.
+
 
 ### 3.4 Fraud Checks, Notifications, Admin & Audit (FR-18, FR-19, FR-21 to FR-25)
 <!-- Owner: Quality & DevOps (#4) — Do not edit other sections -->
