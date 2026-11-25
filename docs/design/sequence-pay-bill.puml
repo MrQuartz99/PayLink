@@ -1,0 +1,215 @@
+@startuml sequence-pay-bill
+' PayLink - Sequence Diagram: Pay a Bill (Issue #8)
+' Class and service names follow docs/design/class-diagram.puml.
+' Payment states follow Student Brief section 2.5.
+
+title PayLink - Sequence Diagram: Pay a Bill
+
+autonumber
+hide footbox
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+
+actor Customer
+participant "PaymentService\n<<public API>>" as PaymentService
+participant "PaymentOrchestrator\n<<application>>" as Orchestrator
+participant "CatalogService" as Catalog
+participant "BillerService" as BillerService
+participant "FeeService" as FeeService
+participant "FraudCheckService" as FraudCheckService
+participant "WalletService" as WalletService
+participant "Payment" as Payment
+participant "BillerGatewayFactory" as GatewayFactory
+participant "BillerGateway\n<<Adapter target>>" as BillerGateway
+participant "TopUpNet (external biller)" as TopUpNet
+participant "RetryTask\n<<Command>>" as RetryTask
+participant "TopUpNetCallbackController" as CallbackController
+participant "BillerResultReceived\n<<event>>" as BillerResultReceived
+participant "PaymentCompleted\n<<event>>" as PaymentCompleted
+participant "PaymentFailed\n<<event>>" as PaymentFailed
+participant "PaymentNotificationListener\n<<Observer>>" as NotificationListener
+participant "NotificationChannel" as NotificationChannel
+participant "AuditService" as AuditService
+
+Customer -> PaymentService: pay(cmd, idempotencyKey)
+PaymentService -> Orchestrator: pay(cmd, idempotencyKey)
+Orchestrator -> Orchestrator: Check IdempotencyRecord(key, requestHash)
+
+alt Existing key with the same request hash
+    Orchestrator --> PaymentService: Original PaymentResult
+    PaymentService --> Customer: Return original reference and current status
+else Existing key with a different request hash
+    Orchestrator --> PaymentService: Idempotency conflict
+    PaymentService --> Customer: Reject reused key with different request
+else New payment request
+    Orchestrator -> Payment: Create Payment(status = INITIATED)
+    Orchestrator -> Catalog: getService(serviceId)
+    Catalog --> Orchestrator: BillerService
+    Orchestrator -> BillerService: validate(inputs)
+    BillerService --> Orchestrator: Inputs valid
+
+    Orchestrator -> FeeService: quote(serviceId, billAmount, now)
+    FeeService --> Orchestrator: fee
+    Orchestrator -> FraudCheckService: check(FraudCheckRequest(customerId, total, ...))
+    FraudCheckService --> Orchestrator: FraudResult
+
+    alt Fraud checks fail
+        Orchestrator -> Payment: reject(reason)
+        Payment --> Orchestrator: status = REJECTED
+        Orchestrator --> PaymentService: Rejected PaymentResult
+        PaymentService --> Customer: Payment rejected with reason
+    else Fraud checks pass
+        Orchestrator -> WalletService: hold(walletId, total, paymentRef)
+        alt Insufficient available balance
+            WalletService --> Orchestrator: Insufficient funds
+            Orchestrator -> Payment: reject("insufficient funds")
+            Payment --> Orchestrator: status = REJECTED
+            Orchestrator --> PaymentService: Rejected PaymentResult
+            PaymentService --> Customer: Payment rejected; no funds held
+        else Funds held successfully
+            WalletService --> Orchestrator: Hold(holdId)
+            WalletService ->> AuditService: Publish audit event for HOLD ledger entry
+            Orchestrator -> Payment: fundsHeld(holdId)
+            Payment --> Orchestrator: status = FUNDS_HELD
+
+            Orchestrator -> GatewayFactory: forBiller(billerCode)
+            GatewayFactory --> Orchestrator: BillerGateway
+            Orchestrator -> Payment: sentToBiller()
+            Payment --> Orchestrator: status = SENT_TO_BILLER
+            Orchestrator -> BillerGateway: pay(BillPaymentRequest)
+
+            alt Biller confirms immediately
+                BillerGateway --> Orchestrator: outcome = CONFIRMED
+                Orchestrator -> Payment: confirm()
+                Payment --> Orchestrator: status = COMPLETED
+                Orchestrator -> WalletService: capture(holdId)
+                WalletService ->> AuditService: Publish audit event for CAPTURE ledger entry
+                Orchestrator -> WalletService: credit(PayLink fee wallet, fee, FEE_INCOME, paymentRef)
+                WalletService ->> AuditService: Publish audit event for FEE_INCOME ledger entry
+                opt Agent was involved
+                    Orchestrator -> FeeService: commissionFor(fee)
+                    FeeService --> Orchestrator: commission
+                    Orchestrator -> WalletService: credit(agentWalletId, commission, COMMISSION, paymentRef)
+                    WalletService ->> AuditService: Publish audit event for COMMISSION ledger entry
+                end
+                Orchestrator ->> PaymentCompleted: Publish PaymentCompleted
+                PaymentCompleted ->> NotificationListener: on(PaymentCompleted)
+                NotificationListener -> NotificationChannel: send(SMS notification)
+                NotificationListener -> NotificationChannel: send(PUSH notification)
+                Orchestrator --> PaymentService: Completed PaymentResult
+                PaymentService --> Customer: Payment completed with receipt/reference
+
+            else Biller refuses
+                BillerGateway --> Orchestrator: outcome = REFUSED(reason)
+                Orchestrator -> Payment: refuse(reason)
+                Payment --> Orchestrator: status = FAILED
+                Orchestrator ->> PaymentFailed: Publish PaymentFailed(reason)
+                PaymentFailed ->> NotificationListener: on(PaymentFailed)
+                NotificationListener -> NotificationChannel: send(SMS and PUSH failure notice)
+                Orchestrator -> WalletService: release(holdId)
+                WalletService ->> AuditService: Publish audit event for HOLD_RELEASE ledger entry
+                Orchestrator -> Payment: refund()
+                Payment --> Orchestrator: status = REFUNDED
+                Orchestrator --> PaymentService: Failed/refunded PaymentResult
+                PaymentService --> Customer: Payment failed; held funds returned
+
+            else No answer / 10-second biller timeout
+                BillerGateway --> Orchestrator: outcome = NO_ANSWER
+                Orchestrator -> Payment: timeout()
+                Payment --> Orchestrator: status = UNKNOWN
+                Orchestrator --> PaymentService: Processing PaymentResult (UNKNOWN)
+                PaymentService --> Customer: Payment is processing; funds remain held
+
+                loop Re-query after configured delays (1, 5 and 15 minutes; maximum 3 retries) until resolved or exhausted
+                    RetryTask -> GatewayFactory: forBiller(billerCode)
+                    GatewayFactory --> RetryTask: BillerGateway
+                    RetryTask -> BillerGateway: queryStatus(paymentRef)
+                    alt Retry confirms payment
+                        BillerGateway --> RetryTask: outcome = CONFIRMED
+                        RetryTask ->> BillerResultReceived: Publish BillerResultReceived(CONFIRMED)
+                        BillerResultReceived ->> Orchestrator: onBillerResult(ref, CONFIRMED)
+                        Orchestrator -> Payment: confirm()
+                        Payment --> Orchestrator: status = COMPLETED
+                        Orchestrator -> WalletService: capture(holdId)
+                        WalletService ->> AuditService: Publish audit event for CAPTURE ledger entry
+                        Orchestrator -> WalletService: credit(PayLink fee wallet, fee, FEE_INCOME, paymentRef)
+                        opt Agent was involved
+                            Orchestrator -> FeeService: commissionFor(fee)
+                            FeeService --> Orchestrator: commission
+                            Orchestrator -> WalletService: credit(agentWalletId, commission, COMMISSION, paymentRef)
+                        end
+                        Orchestrator ->> PaymentCompleted: Publish PaymentCompleted
+                        PaymentCompleted ->> NotificationListener: on(PaymentCompleted)
+                        NotificationListener -> NotificationChannel: send(SMS and PUSH success notice)
+                    else Retry confirms biller refusal
+                        BillerGateway --> RetryTask: outcome = REFUSED(reason)
+                        RetryTask ->> BillerResultReceived: Publish BillerResultReceived(REFUSED)
+                        BillerResultReceived ->> Orchestrator: onBillerResult(ref, REFUSED)
+                        Orchestrator -> Payment: refuse(reason)
+                        Payment --> Orchestrator: status = FAILED
+                        Orchestrator ->> PaymentFailed: Publish PaymentFailed(reason)
+                        PaymentFailed ->> NotificationListener: on(PaymentFailed)
+                        Orchestrator -> WalletService: release(holdId)
+                        WalletService ->> AuditService: Publish audit event for HOLD_RELEASE ledger entry
+                        Orchestrator -> Payment: refund()
+                        Payment --> Orchestrator: status = REFUNDED
+                    else Still no answer
+                        BillerGateway --> RetryTask: outcome = NO_ANSWER
+                        note over RetryTask,WalletService
+                            Payment remains UNKNOWN and the hold stays active.
+                            When all 3 retries are exhausted, the payment waits
+                            for nightly reconciliation; it is not auto-refunded.
+                        end note
+                    end
+                end
+
+            else TopUpNet accepts asynchronously
+                BillerGateway --> Orchestrator: outcome = ACCEPTED_PENDING
+                note over Orchestrator,Payment
+                    Payment remains SENT_TO_BILLER until the callback
+                    or another authoritative result is received.
+                end note
+                TopUpNet -> CallbackController: callback(paymentRef, success or failed)
+                CallbackController ->> BillerResultReceived: Publish BillerResultReceived(outcome)
+                BillerResultReceived ->> Orchestrator: onBillerResult(ref, outcome)
+                alt Callback says success
+                    Orchestrator -> Payment: confirm()
+                    Payment --> Orchestrator: status = COMPLETED
+                    Orchestrator -> WalletService: capture(holdId)
+                    WalletService ->> AuditService: Publish audit event for CAPTURE ledger entry
+                    Orchestrator -> WalletService: credit(PayLink fee wallet, fee, FEE_INCOME, paymentRef)
+                    opt Agent was involved
+                        Orchestrator -> FeeService: commissionFor(fee)
+                        FeeService --> Orchestrator: commission
+                        Orchestrator -> WalletService: credit(agentWalletId, commission, COMMISSION, paymentRef)
+                    end
+                    Orchestrator ->> PaymentCompleted: Publish PaymentCompleted
+                    PaymentCompleted ->> NotificationListener: on(PaymentCompleted)
+                    NotificationListener -> NotificationChannel: send(SMS and PUSH success notice)
+                else Callback says failed
+                    Orchestrator -> Payment: refuse(reason)
+                    Payment --> Orchestrator: status = FAILED
+                    Orchestrator ->> PaymentFailed: Publish PaymentFailed(reason)
+                    PaymentFailed ->> NotificationListener: on(PaymentFailed)
+                    Orchestrator -> WalletService: release(holdId)
+                    WalletService ->> AuditService: Publish audit event for HOLD_RELEASE ledger entry
+                    Orchestrator -> Payment: refund()
+                    Payment --> Orchestrator: status = REFUNDED
+                end
+                opt Duplicate callback arrives
+                    TopUpNet -> CallbackController: callback(same paymentRef, same result)
+                    CallbackController ->> BillerResultReceived: Publish duplicate result
+                    BillerResultReceived ->> Orchestrator: onBillerResult(ref, outcome)
+                    Orchestrator --> CallbackController: Ignore duplicate; log it
+                end
+            end
+        end
+    end
+end
+
+note over Payment,WalletService
+    The payment state changes only through the allowed State-pattern transitions.
+    The wallet balance is derived from append-only ledger entries; it is never overwritten.
+end note
+
+@enduml

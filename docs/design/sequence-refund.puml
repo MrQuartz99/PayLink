@@ -1,0 +1,93 @@
+@startuml sequence-refund
+' PayLink - Sequence Diagram: Refund (Issue #8)
+' Refund of a COMPLETED payment is a separate RefundRequest per ADR-0001.
+' Support approval operations are marked as proposed because they are missing
+' from the current PaymentService interface / class diagram.
+
+title PayLink - Sequence Diagram: Refund
+
+autonumber
+hide footbox
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+
+actor Customer
+actor "Support Employee\n(StaffUser, role = SUPPORT)" as Support
+participant "PaymentService\n<<public API>>" as PaymentService
+participant "PaymentOrchestrator\n<<application>>" as Orchestrator
+participant "Payment" as Payment
+participant "RefundRequest" as RefundRequest
+participant "WalletService" as WalletService
+participant "PaymentRefunded\n<<event>>" as PaymentRefunded
+participant "AuditService" as AuditService
+
+== Customer requests a refund ==
+Customer -> PaymentService: requestRefund(paymentReference)
+PaymentService -> Orchestrator: requestRefund(paymentReference)
+Orchestrator -> Orchestrator: findByReference(paymentReference)
+Orchestrator --> PaymentService: Lookup result (Payment or not found)
+
+alt Payment does not exist
+    PaymentService --> Customer: Not found
+else Payment status is not COMPLETED
+    Orchestrator --> PaymentService: Refund not allowed
+    PaymentService --> Customer: Reject request; payment is not COMPLETED
+else Payment status is COMPLETED
+    Orchestrator -> RefundRequest: Create RefundRequest(status = PENDING, paymentId, requestedAt)
+    RefundRequest --> Orchestrator: refundRequestId
+    Orchestrator --> PaymentService: RefundRequest(PENDING)
+    PaymentService --> Customer: Refund request submitted for support review
+
+    == Support reviews the pending request ==
+    note over Support,PaymentService
+        The sequence assumes the pending request is available in the support work queue;
+        the current class diagram does not model a pending-request lookup operation.
+    end note
+    note over Support,PaymentService
+        The current class diagram defines StaffUser and RefundRequest,
+        but PaymentService has no approveRefund / declineRefund operation,
+        and RefundRequest has no review operation.
+
+        The calls below are proposed API operations. Agree them with
+        Architecture and update class-diagram.puml before implementation.
+    end note
+
+    alt Support approves the request
+        Support -> PaymentService: approveRefund(refundRequestId, staffUserId)\n<<PROPOSED - missing from current interface>>
+        PaymentService -> Orchestrator: approveRefund(refundRequestId, staffUserId)\n<<PROPOSED>>
+        Orchestrator -> RefundRequest: Set status = APPROVED\nSet reviewedBy = staffUserId
+        Orchestrator -> WalletService: credit(customerWalletId, Payment.total, REFUND, refundRequestId)
+        WalletService --> Orchestrator: Refund ledger entry created
+        WalletService ->> AuditService: Publish audit event for REFUND ledger entry
+        Orchestrator ->> PaymentRefunded: Publish PaymentRefunded event
+        Orchestrator --> PaymentService: Refund approved
+        PaymentService --> Support: Approval confirmed
+        PaymentService --> Customer: Refund credited to wallet
+    else Support declines the request
+        Support -> PaymentService: declineRefund(refundRequestId, staffUserId, reason)\n<<PROPOSED - missing from current interface>>
+        PaymentService -> Orchestrator: declineRefund(refundRequestId, staffUserId, reason)\n<<PROPOSED>>
+        Orchestrator -> RefundRequest: Set status = DECLINED\nSet reviewedBy = staffUserId
+        Orchestrator ->> AuditService: Publish audit event for support decision
+        Orchestrator --> PaymentService: Refund declined
+        PaymentService --> Support: Decline recorded
+        PaymentService --> Customer: Refund request declined with reason
+    end
+end
+
+note over Payment,RefundRequest
+    The original Payment remains COMPLETED.
+    The refund is represented by the separate RefundRequest
+    and a new REFUND ledger entry; do not call Payment.refund()
+    for a completed payment.
+end note
+
+note right of RefundRequest
+    Current attributes in class diagram:
+    id, paymentId, status, reviewedBy, requestedAt.
+
+    The current FR-27 / ADR-0001 do not define partial refunds
+    or a separate requested amount. This diagram assumes a full
+    refund of Payment.total; confirm this rule with the team.
+end note
+
+@enduml
