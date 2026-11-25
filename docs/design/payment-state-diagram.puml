@@ -1,0 +1,72 @@
+@startuml payment-state-diagram
+' PayLink - Payment State Diagram (Issue #9)
+' Source of truth: Student Brief sections 2.5-2.6, ADR-0001, and class-diagram.puml.
+' Use the exact eight PaymentStatus values defined by the architecture.
+
+title PayLink - Payment State Diagram
+
+left to right direction
+skinparam shadowing false
+skinparam state {
+  BackgroundColor #F8F9FA
+  BorderColor #495057
+  ArrowColor #495057
+  FontColor #212529
+}
+
+[*] --> INITIATED : payment created
+
+INITIATED --> FUNDS_HELD : fraud checks pass\nand wallet has enough funds
+INITIATED --> REJECTED : fraud check fails\nor funds are insufficient
+
+FUNDS_HELD --> SENT_TO_BILLER : payment request sent to biller
+
+SENT_TO_BILLER --> COMPLETED : biller confirms
+SENT_TO_BILLER --> FAILED : biller refuses
+SENT_TO_BILLER --> UNKNOWN : no answer within 10-second timeout
+
+UNKNOWN --> COMPLETED : biller later confirms\n(callback / retry / settlement file)
+UNKNOWN --> FAILED : biller later refuses or\nreconciliation confirms no payment
+
+FAILED --> REFUNDED : hold released to wallet
+
+' The three terminal business states lead to the UML final node.
+COMPLETED --> [*]
+REJECTED --> [*]
+REFUNDED --> [*]
+
+note right of UNKNOWN
+  The payment remains UNKNOWN while the biller outcome
+  is unresolved. The held funds must remain held.
+
+  Re-query after 1, 5 and 15 minutes (up to 3 retries),
+  then wait for reconciliation.
+
+  Never refund automatically from UNKNOWN.
+end note
+
+note right of FAILED
+  FAILED is not a final state in this lifecycle.
+  The hold must be released to the wallet first;
+  only then does the payment enter REFUNDED.
+end note
+
+note bottom of COMPLETED
+  Final payment state.
+  A customer-requested refund of a COMPLETED payment
+  is a separate RefundRequest (FR-27 / ADR-0001)
+  and does not change this Payment status.
+end note
+
+note bottom of REJECTED
+  Final payment state.
+  Funds were not held, so no refund transition applies.
+end note
+
+note bottom of REFUNDED
+  Final payment state for a failed payment whose hold
+  has been released to the wallet.
+  This is not the FR-27 refund of a COMPLETED payment.
+end note
+
+@enduml
