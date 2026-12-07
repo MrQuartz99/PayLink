@@ -1,0 +1,62 @@
+@startsalt
+' PayLink - Wallet Wireframe (Issue / Phase 2 Baseline)
+' Source of truth: docs/plans/phase-2-baseline-implementation-plan.md (sections 2.4, 3.5, 3.9)
+' Low-fidelity PlantUML Salt wireframe: Stat cards (Available, Held), Top up dialog, Ledger DataTable.
+
+{
+  {
+    {+
+      **PayLink**
+      --
+      //WALLET//
+      > **Wallet**
+      //PAYMENTS//
+        Pay a bill
+        Payment history
+        Notifications
+      --
+      //Role-filtered: CUSTOMER//
+    }
+  } | {
+    {+
+      Home > Wallet | . | Mock API | [Theme: Light] | [Nadia Ali (CUSTOMER) v]
+    }
+    {+
+      **Wallet** | .
+      Manage your balance and review ledger transactions. | [Top up]
+    }
+    {
+      {+
+        **Available balance**
+        <size:16>**1,250.00 EGP**</size>
+        //Primary figure (tabular-nums)//
+      } | {
+        **Held balance (?)**
+        352.50 EGP
+        //Tooltip: Money reserved for payments in progress//
+      }
+    }
+    {^"Dialog: Top up wallet (opened by [Top up])"
+      Amount (EGP) * | "500.00              "
+      Payment method * | ^Card Simulator (Visa **** 4242)^
+      [Cancel] | [Confirm top up]
+    }
+    {^"Ledger History (DataTable)"
+      {#
+        **Date** | **Type** | **Reference** | **Amount**
+        2026-12-07 10:15 | **HOLD** | PAY-2026-000142 | - 352.50 EGP
+        2026-12-07 09:30 | **TOP_UP** | TOP-2026-000089 | + 500.00 EGP
+        2026-12-06 18:12 | **DEBIT** | PAY-2026-000138 | - 125.00 EGP
+        2026-12-05 14:05 | **REFUND** | RFD-2026-000011 | + 75.00 EGP
+      }
+      Showing 1-10 of 24 | [Previous] | Page 1 of 3 | [Next]
+    }
+    {^"UI States (Loading / Empty / Error / Success)"
+      Loading | 2 stat card skeletons + ledger DataTable skeleton rows
+      Empty | EmptyState "No ledger entries yet" with [Top up] action
+      Error | ErrorState with ProblemDetail message, raw code, and [Retry]
+      Success | Sonner toast "Wallet topped up", updated Available balance and new TOP_UP row
+    }
+  }
+}
+@endsalt

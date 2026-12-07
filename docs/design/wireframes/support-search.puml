@@ -1,0 +1,64 @@
+@startsalt
+' PayLink - Support Payment Search & Detail Wireframe (Issue / Phase 2 Baseline)
+' Source of truth: docs/plans/phase-2-baseline-implementation-plan.md (sections 2.4, 3.5, 3.9)
+' Low-fidelity PlantUML Salt wireframe: Search by reference, summary, vertical timeline, refund confirmation dialog.
+
+{
+  {
+    {+
+      **PayLink**
+      --
+      //SUPPORT//
+      > **Payments**
+        Customers
+        Reconciliation
+      --
+      //Role-filtered: SUPPORT//
+    }
+  } | {
+    {+
+      Home > Support > Payments | . | Mock API | [Theme: Light] | [Omar Tarek (SUPPORT) v]
+    }
+    {+
+      **Support - Payments** | .
+      Search payments by reference, inspect event timeline, and review refund requests. | .
+    }
+    {+
+      "Search reference (e.g. PAY-2026-000142)   " | ^Status: All^ | "Date range    " | [Search] | [Clear]
+    }
+    {
+      {^"Payment Summary"
+        Reference (CopyableId) | PAY-2026-000142  [Copy]
+        Status | **COMPLETED**
+        Customer | Nadia Ali (CUS-1001)
+        Biller / Service | ElectroCo - Home Electricity
+        Bill + Fee | 350.00 + 2.50 EGP
+        **Total** | **352.50 EGP**
+        Refund request | **PENDING** (Customer requested)
+        [Approve refund] | [Reject refund]
+      } | {^"Status Timeline (payment_event)"
+        (*) 10:15:02 | **INITIATED** - Payment created
+        : | .
+        (*) 10:15:02 | **FUNDS_HELD** - 352.50 EGP held
+        : | .
+        (*) 10:15:03 | **SENT_TO_BILLER** - Dispatched to ElectroCo
+        : | .
+        (*) 10:15:13 | **UNKNOWN** - 10s timeout, retry scheduled
+        : | .
+        (*) 10:16:15 | **COMPLETED** - Confirmed by biller
+      }
+    }
+    {^"ConfirmDialog: Approve / Reject Refund"
+      Confirm refund decision for PAY-2026-000142 (352.50 EGP)? | .
+      Reason (required for audit) * | "Verified duplicate billing with biller ref EC-991  "
+      [Cancel] | [Confirm decision]
+    }
+    {^"UI States (Loading / Empty / Error / Success)"
+      Loading | Skeleton summary card and timeline placeholders
+      Empty | EmptyState "No payment matches reference" with [Clear filters]
+      Error | ErrorState with ProblemDetail code (e.g. PAYMENT_NOT_FOUND) and [Retry]
+      Success | Sonner toast, updated refund status badge, and audit record appended
+    }
+  }
+}
+@endsalt

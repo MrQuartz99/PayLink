@@ -1,0 +1,64 @@
+@startsalt
+' PayLink - Pay a Bill Wireframe (Issue / Phase 2 Baseline)
+' Source of truth: docs/plans/phase-2-baseline-implementation-plan.md (sections 2.4, 3.5, 3.9)
+' Low-fidelity PlantUML Salt wireframe: 3-step flow (Details -> Review -> Result) on one page.
+
+{
+  {
+    {+
+      **PayLink**
+      --
+      //WALLET//
+        Wallet
+      //PAYMENTS//
+      > **Pay a bill**
+        Payment history
+        Notifications
+      --
+      //Role-filtered: CUSTOMER//
+    }
+  } | {
+    {+
+      Home > Pay a bill > ElectroCo | . | Mock API | [Theme: Light] | [Nadia Ali (CUSTOMER) v]
+    }
+    {+
+      **Pay a bill - ElectroCo** | .
+      Enter details, review total with fees, and confirm payment. | [Change biller]
+    }
+    {+
+      **(1) Details** | --> | **(2) Review** | --> | **(3) Result**
+    }
+    {^"Step 1: Details"
+      Service: ElectroCo - Home Electricity (Allowed: 5.00 - 10,000.00 EGP) | .
+      Meter number * | "123456789012        "
+      Amount (EGP) * | "350.00              "
+      //Inline validation errors linked via aria-describedby// | .
+      [Fetch bill] | [Continue to review]
+    }
+    {^"Step 2: Review"
+      Biller / Service | ElectroCo - Home Electricity
+      Meter number | 123456789012
+      Bill amount | 350.00 EGP
+      Service fee | 2.50 EGP
+      -- | --
+      **Total** | **352.50 EGP**
+      [Back to details] | [Pay 352.50 EGP]
+    }
+    {^"Step 3: Result"
+      Outcome A (Confirmed): | (ok) StatusBadge: **COMPLETED**
+      Reference (CopyableId): | PAY-2026-000142  [Copy]
+      [View payment detail] | [Pay another bill]
+      -- | --
+      Outcome B (Timeout): | (!) StatusBadge: **UNKNOWN**
+      Reference (CopyableId): | PAY-2026-000143  [Copy]
+      Reassuring note: | Waiting for biller confirmation. Your 352.50 EGP is held, not spent; auto-retry and reconciliation will resolve it.
+    }
+    {^"UI States (Loading / Empty / Error / Success)"
+      Loading | Skeleton service summary and form inputs while loading or submitting
+      Empty | Service unavailable or disabled -> EmptyState with [Browse billers]
+      Error | ProblemDetail Alert (e.g. INSUFFICIENT_FUNDS, LIMIT_EXCEEDED) + [Retry]
+      Success | COMPLETED receipt (or UNKNOWN held explanation) + Sonner toast
+    }
+  }
+}
+@endsalt
