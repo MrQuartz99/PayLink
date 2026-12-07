@@ -37,6 +37,7 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-paylink}
       DB_USER: ${POSTGRES_USER:-paylink}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-paylink}
+      PAYLINK_DEMO_PASSWORD: ${PAYLINK_DEMO_PASSWORD:-demo}
     ports:
       - "${BACKEND_PORT:-8080}:8080"
     healthcheck:
