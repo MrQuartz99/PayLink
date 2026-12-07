@@ -16,8 +16,75 @@ spring:
   flyway:
     locations: classpath:db/migration
 
+  mvc:
+    problemdetails:
+      enabled: true
+
 server:
   port: 8080
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+paylink:
+  security:
+    demo-users:
+      - username: customer
+        password: ${PAYLINK_DEMO_PASSWORD:demo}
+        role: CUSTOMER
+        display-name: Nadia Hassan
+        subject-id: 33333333-0000-4000-8000-000000000001
+      - username: agent
+        password: ${PAYLINK_DEMO_PASSWORD:demo}
+        role: AGENT
+        display-name: Karim Adel
+        subject-id: 33333333-0000-4000-8000-000000000002
+      - username: support
+        password: ${PAYLINK_DEMO_PASSWORD:demo}
+        role: SUPPORT
+        display-name: Salma Nabil
+        subject-id: 33333333-0000-4000-8000-000000000003
+      - username: admin
+        password: ${PAYLINK_DEMO_PASSWORD:demo}
+        role: ADMIN
+        display-name: Tarek Mansour
+        subject-id: 33333333-0000-4000-8000-000000000004
+  accounts:
+    top-up-min: 10.00
+    top-up-max: 30000.00
+  catalog: {}
+  payments:
+    inquiry-ttl: PT15M  # TODO(B): proposed default, owner to confirm
+    retry-delays: [PT1M, PT5M, PT15M]
+  integration:
+    biller-timeout: PT10S
+    billers:
+      electroco:
+        base-url: http://localhost:9090/electroco
+      aquaco:
+        base-url: http://localhost:9090/aquaco
+      topupnet:
+        base-url: http://localhost:9090/topupnet
+        callback-secret: ${TOPUPNET_CALLBACK_SECRET:local-dev-secret}
+      netco:
+        base-url: http://localhost:9090/netco
+  fees:
+    agent-commission-rate: 0.40
+  fraud:
+    single-payment-min: 5.00
+    single-payment-max: 10000.00
+    daily-limit-basic: 5000.00
+    daily-limit-verified: 30000.00
+    velocity-window: PT60S
+    velocity-max-payments: 5
+    velocity-block: PT10M
+  notifications:
+    max-attempts: 3
+  reconciliation:
+    cron: "0 0 2 * * *"  # TODO(D): proposed default, owner to confirm
 
 management:
   endpoints:

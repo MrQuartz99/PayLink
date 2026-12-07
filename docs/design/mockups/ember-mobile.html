@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PayLink direction D4: Ember Mobile</title>
+</head>
+<body>
+
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#E9E6E1}
+.m{min-height:100vh;box-sizing:border-box;padding:56px 40px;display:flex;justify-content:center;align-items:center;gap:44px;flex-wrap:wrap;font-family:"Inter Tight",Inter,system-ui,sans-serif;color:#141414;position:relative;overflow:hidden}
+.m *{box-sizing:border-box;min-width:0}
+.num{font-variant-numeric:tabular-nums}
+.phone{width:380px;height:800px;border-radius:56px;background:#141414;padding:11px;flex:none;position:relative;box-shadow:0 50px 90px -40px rgba(80,20,0,.6)}
+.scr{width:100%;height:100%;border-radius:46px;background:#F4F1ED;overflow:hidden;display:flex;flex-direction:column;position:relative}
+.sb{height:50px;flex:none;display:flex;justify-content:space-between;align-items:center;padding:0 32px 0 36px;font-size:15px;font-weight:700}
+.isl{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:110px;height:32px;border-radius:20px;background:#141414;z-index:2}
+.body{flex:1;padding:6px 18px 0;display:flex;flex-direction:column;gap:14px;overflow:hidden}
+.c{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:#FFFFFF}
+.t{font-size:15px;font-weight:700;letter-spacing:-.01em}
+.s{font-size:12px;color:#77716A;margin-top:2px}
+.row{display:flex;align-items:center;gap:12px}
+.ico{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;flex:none;background:#FFFFFF}
+.home{height:28px;flex:none;display:grid;place-items:center}
+.home i{width:130px;height:5px;border-radius:9px;background:#141414}
+.keys{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.keys span{height:58px;display:grid;place-items:center;font-size:26px;font-weight:600}
+.perf{height:24px;position:relative;margin:0 -1px}
+.perf::before,.perf::after{content:"";position:absolute;top:0;width:24px;height:24px;border-radius:50%;background:#141414}
+.perf::before{left:-12px}.perf::after{right:-12px}
+</style>
+
+<div class="m" style="background:radial-gradient(70% 90% at 50% 110%, #FF5A1F 0%, #F7B48C 45%, #E9E6E1 80%)">
+
+  <!-- Home -->
+  <div class="phone" role="img" aria-label="Home screen">
+    <div class="scr">
+      <div class="isl"></div>
+      <div class="sb num"><span>21:04</span><span>●●● ▮</span></div>
+      <div class="body">
+        <div class="row" style="justify-content:space-between"><div class="row"><span style="width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,#FFC9A8,#F08A5D);display:grid;place-items:center;font-weight:700;font-size:14px;color:#3A1A08">NA</span><div><div class="s" style="margin:0">Good evening</div><div class="t">Nour Adel</div></div></div><span class="c"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#141414" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10 20a2 2 0 004 0"/></svg></span></div>
+        <div style="border-radius:30px;padding:22px;color:#fff;position:relative;overflow:hidden;background:radial-gradient(90% 120% at 90% 0%, #FFC08A 0%, #FF5A1F 45%, #C2300A 100%)">
+          <svg width="260" height="260" viewBox="0 0 260 260" style="position:absolute;right:-110px;top:-90px" aria-hidden="true"><circle cx="130" cy="130" r="120" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="1.5"/><circle cx="130" cy="130" r="85" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="1.5"/><circle cx="130" cy="130" r="50" fill="none" stroke="rgba(255,255,255,.26)" stroke-width="1.5"/></svg>
+          <div style="font-size:13px;opacity:.85;position:relative">Available balance</div>
+          <div class="num" style="font-size:46px;font-weight:700;letter-spacing:-.05em;margin-top:6px;position:relative;line-height:1">4,218.50</div>
+          <div class="num" style="font-size:13px;opacity:.85;margin-top:6px;position:relative">EGP · 505.00 on hold</div>
+          <div style="display:flex;gap:8px;margin-top:18px;position:relative"><span style="flex:1;height:44px;border-radius:999px;background:#141414;display:grid;place-items:center;font-weight:600;font-size:14px">Pay a bill</span><span style="flex:1;height:44px;border-radius:999px;background:#fff;color:#141414;display:grid;place-items:center;font-weight:600;font-size:14px">Top up</span></div>
+        </div>
+        <div style="background:#141414;color:#fff;border-radius:26px;padding:16px">
+          <div class="row" style="justify-content:space-between"><span class="t">Pay again</span><span class="s" style="margin:0;color:#9C968F">See all</span></div>
+          <div style="display:flex;justify-content:space-between;margin-top:14px;font-size:11px;color:#CFCAC4;text-align:center">
+            <span><span style="display:grid;place-items:center;width:54px;height:54px;border-radius:50%;background:#FF5A1F;margin-bottom:6px"><svg width="22" height="22" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M13 2L4 14h6l-1 8 9-12h-6z"/></svg></span>ElectroCo</span>
+            <span><span style="display:grid;place-items:center;width:54px;height:54px;border-radius:50%;background:#262626;margin-bottom:6px"><svg width="22" height="22" viewBox="0 0 24 24" fill="#7CC4FF" aria-hidden="true"><path d="M12 3s7 7.6 7 12a7 7 0 01-14 0c0-4.4 7-12 7-12z"/></svg></span>AquaCo</span>
+            <span><span style="display:grid;place-items:center;width:54px;height:54px;border-radius:50%;background:#262626;margin-bottom:6px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#C7F27C" stroke-width="2" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/></svg></span>TopUpNet</span>
+            <span><span style="display:grid;place-items:center;width:54px;height:54px;border-radius:50%;background:#262626;margin-bottom:6px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#D7B8FF" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M2.5 9a14 14 0 0119 0M5.5 12.5a9.5 9.5 0 0113 0M8.6 16a5 5 0 016.8 0"/></svg></span>NetCo</span>
+          </div>
+        </div>
+        <div class="row" style="justify-content:space-between"><span class="t" style="font-size:16px">Recent</span><span class="s" style="margin:0;font-weight:600;color:#141414">View all</span></div>
+        <div class="row"><span class="ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="#141414" aria-hidden="true"><path d="M13 2L4 14h6l-1 8 9-12h-6z"/></svg></span><div style="flex:1"><div class="t" style="font-size:14px">ElectroCo</div><div class="s">Today · Completed</div></div><span class="t num">352.50</span></div>
+        <div class="row"><span class="ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#141414" stroke-width="2" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/></svg></span><div style="flex:1"><div class="t" style="font-size:14px">TopUpNet</div><div class="s" style="color:#B26200">Today · Waiting for biller</div></div><span class="t num">51.00</span></div>
+      </div>
+      <div class="home"><i></i></div>
+    </div>
+  </div>
+
+  <!-- Amount entry, full colour -->
+  <div class="phone" role="img" aria-label="Pay ElectroCo, amount entry">
+    <div class="scr" style="color:#fff;background:radial-gradient(100% 70% at 80% 0%, #FFB37A 0%, #FF5A1F 40%, #B82A06 100%)">
+      <div class="isl"></div>
+      <div class="sb num"><span>21:05</span><span>●●● ▮</span></div>
+      <div class="body" style="gap:12px">
+        <div class="row" style="justify-content:space-between"><span class="c" style="background:rgba(255,255,255,.18)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></span><span class="t" style="font-size:16px">Pay ElectroCo</span><span style="width:44px"></span></div>
+        <div style="margin:4px auto 0;display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.16);border-radius:999px;padding:6px 14px 6px 6px"><span style="width:30px;height:30px;border-radius:50%;background:#141414;display:grid;place-items:center"><svg width="14" height="14" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M13 2L4 14h6l-1 8 9-12h-6z"/></svg></span><span class="num" style="font-size:13px;font-weight:600">Meter 0412 5567 9031</span></div>
+        <div style="text-align:center;padding:18px 0 6px">
+          <div class="num" style="font-size:76px;font-weight:700;letter-spacing:-.06em;line-height:1">350<span style="opacity:.5">.00</span></div>
+          <div class="num" style="font-size:14px;opacity:.85;margin-top:8px">EGP · fee 2.50 · total 352.50</div>
+        </div>
+        <div style="display:flex;gap:8px;justify-content:center" class="num"><span style="padding:8px 14px;border-radius:999px;background:rgba(255,255,255,.16);font-size:13px;font-weight:600">200</span><span style="padding:8px 14px;border-radius:999px;background:#fff;color:#141414;font-size:13px;font-weight:600">350</span><span style="padding:8px 14px;border-radius:999px;background:rgba(255,255,255,.16);font-size:13px;font-weight:600">500</span><span style="padding:8px 14px;border-radius:999px;background:rgba(255,255,255,.16);font-size:13px;font-weight:600">1,000</span></div>
+        <div class="keys num" style="margin-top:6px"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>.</span><span>0</span><span><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11v12H9l-6-6z"/><path d="M12 10l4 4M16 10l-4 4"/></svg></span></div>
+        <div style="height:60px;border-radius:999px;background:#141414;display:flex;align-items:center;padding:6px;gap:12px"><span style="width:48px;height:48px;border-radius:50%;background:#fff;display:grid;place-items:center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#141414" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span><span style="font-weight:600;font-size:15px">Slide to pay 352.50 EGP</span></div>
+      </div>
+      <div class="home"><i style="background:#fff"></i></div>
+    </div>
+  </div>
+
+  <!-- Receipt -->
+  <div class="phone" role="img" aria-label="Payment completed receipt">
+    <div class="scr" style="background:#141414;color:#fff">
+      <div class="isl"></div>
+      <div class="sb num"><span>21:05</span><span>●●● ▮</span></div>
+      <div class="body" style="gap:16px">
+        <div class="row" style="justify-content:space-between"><span class="c" style="background:#262626"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg></span><span class="t" style="font-size:16px">Receipt</span><span class="c" style="background:#262626"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 14v5a2 2 0 002 2h10a2 2 0 002-2v-5"/></svg></span></div>
+        <div style="background:#F4F1ED;color:#141414;border-radius:28px;overflow:hidden;margin-top:8px">
+          <div style="padding:24px 22px 18px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px">
+            <span style="width:64px;height:64px;border-radius:50%;background:#FF5A1F;display:grid;place-items:center;box-shadow:0 0 0 10px #FFE3D3"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg></span>
+            <div class="s" style="margin-top:10px">Paid to ElectroCo</div>
+            <div class="num" style="font-size:44px;font-weight:700;letter-spacing:-.05em;line-height:1">352.50 <span style="font-size:16px;color:#77716A;font-weight:600;letter-spacing:0">EGP</span></div>
+            <span style="padding:5px 12px;border-radius:999px;background:#E5F6EC;color:#0F6B3E;font-size:12px;font-weight:700">Completed</span>
+          </div>
+          <div class="perf" style="border-top:2px dashed #DCD6CF"></div>
+          <div class="num" style="padding:4px 22px 22px;display:flex;flex-direction:column;gap:12px;font-size:14px">
+            <div class="row" style="justify-content:space-between"><span style="color:#77716A">Meter</span><b>0412 5567 9031</b></div>
+            <div class="row" style="justify-content:space-between"><span style="color:#77716A">Bill amount</span><b>350.00</b></div>
+            <div class="row" style="justify-content:space-between"><span style="color:#77716A">Service fee</span><b>2.50</b></div>
+            <div class="row" style="justify-content:space-between"><span style="color:#77716A">Biller receipt</span><b>EC-88301764</b></div>
+            <div class="row" style="justify-content:space-between"><span style="color:#77716A">Reference</span><b>PL-7GKQ2XP9</b></div>
+            <div class="row" style="justify-content:space-between"><span style="color:#77716A">Date</span><b>7 Dec 2026, 10:42</b></div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:auto;margin-bottom:10px"><span style="flex:1;height:54px;border-radius:999px;background:#262626;display:grid;place-items:center;font-weight:600;font-size:15px">Share</span><span style="flex:1;height:54px;border-radius:999px;background:#FF5A1F;display:grid;place-items:center;font-weight:600;font-size:15px">Done</span></div>
+      </div>
+      <div class="home"><i style="background:#fff"></i></div>
+    </div>
+  </div>
+
+</div>
+
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#FF5A1F","options":["#FF5A1F","#E8364F","#2F6BFF"]},"$preview":{"width":1440,"height":1040}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { accent: this.props.accent ?? '#FF5A1F' };
+  }
+}
+</script>
+</body>
+</html>

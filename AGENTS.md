@@ -245,7 +245,17 @@ Late work loses 10% of the phase's points per day.
 
 | Role | Phase 1 | Phase 2 |
 |---|---|---|
-| Requirements & product lead | _name_ | _name_ |
-| Architecture lead | _name_ | _name_ |
-| Quality & DevOps lead | _name_ | _name_ |
-| Design / diagrams | _name_ | _name_ |
+| Requirements & product lead | Ahmed Zakaria | Ahmed Zakaria (D: requirements & design lead) |
+| Architecture lead | Mostafa Essam | Bassam Hendy (B) |
+| Quality & DevOps lead | Bassam Hendy | Mostafa Essam (A, tags `final`) |
+| Design / diagrams | Omar Nasser | Ahmed Zakaria (D); every member keeps their own modules' diagrams current |
+| Integration lead (Phase 2 only) | - | Omar Nasser (C, owns the shared UI kit after the baseline) |
+
+Phase 2 members own whole modules (Phase 2 plan, section 1). Their issues carry the labels `member-a` to `member-d`:
+
+| Member | GitHub | Modules |
+|---|---|---|
+| A | `MrQuartz99` | `accounts`, `catalog`, `audit`, security, Docker, JaCoCo gate |
+| B | `Bassam-hendy` | `payments` (states, idempotency, orchestration, retries, refunds), support and admin read APIs |
+| C | `Omar20240388` | `integration` (gateway, factory, 4 adapters, callbacks, Resilience4j), `mock-billers/`, Docker Compose |
+| D | `ahmedZakaria19` | `fees`, `fraud`, `notifications`, `reconciliation` |

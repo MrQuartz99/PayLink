@@ -1,0 +1,14 @@
+package com.paylink.payments.application;
+
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import java.time.Duration;
+import java.util.List;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.validation.annotation.Validated;
+
+/** Configuration properties for the {@code payments} module ({@code paylink.payments.*}). */
+@Validated
+@ConfigurationProperties(prefix = "paylink.payments")
+public record PaymentsProperties(
+        @NotNull Duration inquiryTtl, @NotEmpty List<@NotNull Duration> retryDelays) {}

@@ -45,6 +45,32 @@ You do **not** need to install Maven.
 
 ## Quick start
 
+### Phase 2 quick start
+
+1. **Frontend with MSW mocks (no backend required):**
+   ```bash
+   cd frontend
+   npm install
+   npm run dev:mock
+   ```
+   Open http://localhost:5173 and click any demo user chip (password: `demo`). Append `?scenario=empty` or `?scenario=error` to preview empty and error states.
+
+2. **Full stack (PostgreSQL + Backend):**
+   ```bash
+   docker compose up -d --build
+   curl -u customer:demo http://localhost:8080/api/v1/billers
+   ```
+   Swagger UI is at http://localhost:8080/swagger-ui.html. See [docs/conventions.md](docs/conventions.md) for API, database, and frontend conventions.
+
+### Demo users
+
+| Username | Role | Password |
+|---|---|---|
+| `customer` | `CUSTOMER` | `demo` (`PAYLINK_DEMO_PASSWORD`) |
+| `agent` | `AGENT` | `demo` |
+| `support` | `SUPPORT` | `demo` |
+| `admin` | `ADMIN` | `demo` |
+
 ```bash
 git clone https://github.com/MrQuartz99/PayLink.git
 cd PayLink

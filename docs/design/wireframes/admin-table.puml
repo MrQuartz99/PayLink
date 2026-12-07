@@ -1,0 +1,64 @@
+@startsalt
+' PayLink - Admin Table Wireframe (Issue / Phase 2 Baseline)
+' Source of truth: docs/plans/phase-2-baseline-implementation-plan.md (sections 2.4, 3.5, 3.9)
+' Low-fidelity PlantUML Salt wireframe: Filter bar, DataTable, row actions dropdown, destructive ConfirmDialog with reason.
+
+{
+  {
+    {+
+      **PayLink**
+      --
+      //ADMINISTRATION//
+        Dashboard
+      > **Billers**
+        Customers
+        Fees
+        Limits
+        Audit log
+      //SUPPORT//
+        Reconciliation
+      --
+      //Role-filtered: ADMIN//
+    }
+  } | {
+    {+
+      Home > Admin > Billers | . | Mock API | [Theme: Light] | [Salma Adel (ADMIN) v]
+    }
+    {+
+      **Manage Billers** | .
+      Filter billers, manage configurations, or enable/disable biller availability. | [Add biller]
+    }
+    {+
+      "Search biller name or code...     " | ^Category: All^ | ^Status: All^ | [Clear filters]
+    }
+    {^"Billers (DataTable)"
+      {#
+        **Code** | **Biller** | **Category** | **Services** | **Status** | **Actions**
+        ELECTROCO | ElectroCo | Electricity | 2 active | **ACTIVE** | [Actions v]
+        AQUACO | AquaCo | Water | 1 active | **ACTIVE** | [Actions v]
+        TOPUPNET | TopUpNet | Mobile top-up | 3 active | **ACTIVE** | [Actions v]
+        NETCO | NetCo | Internet | 0 active | **DISABLED** | [Actions v]
+      }
+      Showing 1-4 of 4 | [Previous] | Page 1 of 1 | [Next]
+    }
+    {
+      {^"DropdownMenu: [Actions v]"
+        Edit configuration
+        View audit trail
+        --
+        Disable biller (destructive)
+      } | {^"ConfirmDialog: Disable Biller"
+        Disable ElectroCo? New bill payments will be blocked. | .
+        Reason (required for audit) * | "Scheduled maintenance window 22:00-23:00 EET    "
+        [Cancel] | [Confirm disable]
+      }
+    }
+    {^"UI States (Loading / Empty / Error / Success)"
+      Loading | Filter bar + DataTable skeleton rows matching column widths
+      Empty | EmptyState "No billers match current filters" with [Clear filters]
+      Error | ErrorState with ProblemDetail message, raw code, and [Retry]
+      Success | Sonner toast "Biller disabled", table refreshed, audit entry written
+    }
+  }
+}
+@endsalt

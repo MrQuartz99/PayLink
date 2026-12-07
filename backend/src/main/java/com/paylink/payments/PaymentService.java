@@ -1,0 +1,16 @@
+package com.paylink.payments;
+
+import com.paylink.integration.BillerOutcome;
+import java.util.Optional;
+
+/** Public API of the {@code payments} module. */
+public interface PaymentService {
+
+    BillInquiryView inquire(InquiryCommand cmd);
+
+    PaymentResult pay(PayCommand cmd, String idempotencyKey);
+
+    void onBillerResult(String paymentRef, BillerOutcome outcome, String reason);
+
+    Optional<PaymentView> findByReference(String paymentRef);
+}
