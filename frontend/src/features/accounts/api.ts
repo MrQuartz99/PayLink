@@ -1,11 +1,14 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/shared/api/client'
 import type {
+  CustomerSummaryDto,
   LedgerEntryDto,
   LedgerEntryType,
   RegisterCustomerRequest,
   RegisteredCustomerDto,
   TopUpRequest,
+  VerificationLevel,
+  VerifyCustomerRequest,
   WalletSummary,
 } from '@/shared/api/types/accounts'
 import type { BillerResponse } from '@/shared/api/types/catalog'
@@ -16,6 +19,7 @@ export const WALLET_QUERY_KEY = ['accounts', 'wallet'] as const
 export const LEDGER_QUERY_KEY = ['accounts', 'ledger'] as const
 export const RECENT_PAYMENTS_QUERY_KEY = ['payments', 'recent'] as const
 export const QUICK_PAY_BILLERS_QUERY_KEY = ['catalog', 'billers'] as const
+export const ADMIN_CUSTOMERS_QUERY_KEY = ['accounts', 'admin-customers'] as const
 
 /** Mirrors paylink.accounts.top-up-min / top-up-max in the backend application.yaml (FR-4). */
 export const TOP_UP_LIMITS = { min: '10.00', max: '30000.00' } as const
@@ -88,5 +92,47 @@ export function useRegisterCustomer() {
     mutationFn: (payload: RegisterCustomerRequest) =>
       apiClient.post<RegisteredCustomerDto>('/customers', payload, { skipAuthRedirect: true }),
     meta: { inlineErrors: true },
+  })
+}
+
+export const ADMIN_CUSTOMERS_PAGE_SIZE = 10
+
+export interface AdminCustomersParams {
+  query: string
+  level: VerificationLevel | null
+  page: number
+}
+
+export function useAdminCustomers({ query, level, page }: AdminCustomersParams) {
+  return useQuery({
+    queryKey: [...ADMIN_CUSTOMERS_QUERY_KEY, { query, level, page }],
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams({
+        page: String(page),
+        size: String(ADMIN_CUSTOMERS_PAGE_SIZE),
+      })
+      if (query) params.set('query', query)
+      if (level) params.set('level', level)
+      return apiClient.get<PageResponse<CustomerSummaryDto>>(`/admin/customers?${params}`, {
+        signal,
+      })
+    },
+    placeholderData: keepPreviousData,
+  })
+}
+
+export interface VerifyCustomerVariables extends VerifyCustomerRequest {
+  id: string
+}
+
+export function useVerifyCustomer() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, reason }: VerifyCustomerVariables) =>
+      apiClient.post<CustomerSummaryDto>(`/admin/customers/${id}/verification`, { reason }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ADMIN_CUSTOMERS_QUERY_KEY })
+      void queryClient.invalidateQueries({ queryKey: ['audit'] })
+    },
   })
 }
