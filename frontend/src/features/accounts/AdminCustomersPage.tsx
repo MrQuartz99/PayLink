@@ -22,7 +22,7 @@ import {
   useAdminCustomers,
   useVerifyCustomer,
 } from '@/features/accounts/api'
-import { useDebouncedValue } from '@/features/accounts/useDebouncedValue'
+import { useDebouncedValue } from '@/shared/hooks/useDebouncedValue'
 import type { CustomerSummaryDto, VerificationLevel } from '@/shared/api/types/accounts'
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog'
 import { DataTable, type DataTableColumn } from '@/shared/components/DataTable'
