@@ -7,23 +7,23 @@ import org.springframework.security.core.GrantedAuthority;
 
 /**
  * Authenticated user projection exposed to modules without coupling them to Spring Security types.
+ * DB-backed logins carry a {@link PayLinkUser} principal (plan E4).
  */
 public record CurrentUser(String username, String displayName, String role, UUID subjectId) {
 
-    public static CurrentUser from(Authentication authentication, SecurityProperties properties) {
+    public static CurrentUser from(Authentication authentication) {
+        if (authentication.getPrincipal() instanceof PayLinkUser user) {
+            return new CurrentUser(
+                    user.username(), user.displayName(), user.role(), user.subjectId());
+        }
+        // Fallback for token/mock principals without a PayLinkUser (e.g. tests): derive what we
+        // can from the authentication itself.
         String username = authentication.getName();
-        return properties.demoUsers().stream()
-                .filter(u -> u.username().equals(username))
-                .findFirst()
-                .map(u -> new CurrentUser(u.username(), u.displayName(), u.role(), u.subjectId()))
-                .orElseGet(
-                        () ->
-                                new CurrentUser(
-                                        username,
-                                        username,
-                                        extractRole(authentication),
-                                        UUID.nameUUIDFromBytes(
-                                                username.getBytes(StandardCharsets.UTF_8))));
+        return new CurrentUser(
+                username,
+                username,
+                extractRole(authentication),
+                UUID.nameUUIDFromBytes(username.getBytes(StandardCharsets.UTF_8)));
     }
 
     private static String extractRole(Authentication authentication) {
