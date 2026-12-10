@@ -33,6 +33,11 @@ paylink:
   accounts:
     top-up-min: 10.00
     top-up-max: 30000.00
+    simulated-card:
+      # Amounts the simulated card declines (same test value the UI mock uses).
+      declined-amounts: [13.13]
+    # Hard cap for ?size= on paginated accounts lists (plan E16).
+    max-page-size: 100
     # Demo logins seeded into the database at startup (plan E5/E6). All values are fake;
     # the password is the shared demo password from PAYLINK_DEMO_PASSWORD, stored BCrypt-hashed.
     demo:

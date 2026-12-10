@@ -2,6 +2,7 @@ package com.paylink.accounts.application;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
@@ -18,7 +19,12 @@ import org.springframework.validation.annotation.Validated;
 public record AccountsProperties(
         @NotNull @DecimalMin("0.01") BigDecimal topUpMin,
         @NotNull @DecimalMin("0.01") BigDecimal topUpMax,
+        @NotNull @Valid SimulatedCard simulatedCard,
+        @Min(1) int maxPageSize,
         @NotNull @Valid Demo demo) {
+
+    /** Simulated card used for top-ups (plan E9): listed amounts are declined. */
+    public record SimulatedCard(@NotNull List<@NotNull BigDecimal> declinedAmounts) {}
 
     /**
      * Demo data seeded at startup (plan E5/E6); disable with {@code PAYLINK_DEMO_ENABLED=false}.
