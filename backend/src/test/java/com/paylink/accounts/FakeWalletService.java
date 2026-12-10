@@ -1,6 +1,8 @@
 package com.paylink.accounts;
 
+import com.paylink.accounts.domain.LedgerLine;
 import com.paylink.audit.MoneyMoved;
+import com.paylink.shared.ConflictException;
 import com.paylink.shared.Money;
 import com.paylink.shared.NotFoundException;
 import java.time.Instant;
@@ -84,6 +86,10 @@ public class FakeWalletService implements WalletService {
     public UUID hold(UUID walletId, Money amount, String paymentRef) {
         WalletState state = requireWallet(walletId);
         synchronized (state) {
+            // Same validation order as the real service: positive amount, then enough funds.
+            if (amount.isZero() || amount.isNegative()) {
+                throw new IllegalArgumentException("amount must be positive: " + amount);
+            }
             if (amount.isGreaterThan(state.available)) {
                 throw new InsufficientFundsException(
                         "Insufficient available balance: " + state.available + " < " + amount);
@@ -102,8 +108,13 @@ public class FakeWalletService implements WalletService {
         HoldState hold = requireHold(holdId);
         WalletState state = requireWallet(hold.walletId);
         synchronized (state) {
-            if (hold.status != HoldStatus.ACTIVE) {
-                return;
+            if (hold.status == HoldStatus.CAPTURED) {
+                return; // capture of a CAPTURED hold is a retry-safe no-op (plan D5)
+            }
+            if (hold.status == HoldStatus.RELEASED) {
+                // Released money must never silently become spent money (plan D5).
+                throw new ConflictException(
+                        "HOLD_ALREADY_FINAL", "Hold " + holdId + " is already RELEASED");
             }
             hold.status = HoldStatus.CAPTURED;
             state.held = state.held.subtract(hold.amount);
@@ -116,8 +127,13 @@ public class FakeWalletService implements WalletService {
         HoldState hold = requireHold(holdId);
         WalletState state = requireWallet(hold.walletId);
         synchronized (state) {
-            if (hold.status != HoldStatus.ACTIVE) {
-                return;
+            if (hold.status == HoldStatus.RELEASED) {
+                return; // release of a RELEASED hold is a retry-safe no-op (plan D5)
+            }
+            if (hold.status == HoldStatus.CAPTURED) {
+                // Spent money must never silently come back as available (plan D5).
+                throw new ConflictException(
+                        "HOLD_ALREADY_FINAL", "Hold " + holdId + " is already CAPTURED");
             }
             hold.status = HoldStatus.RELEASED;
             state.held = state.held.subtract(hold.amount);
@@ -128,6 +144,9 @@ public class FakeWalletService implements WalletService {
 
     @Override
     public void credit(UUID walletId, Money amount, LedgerEntryType type, String reference) {
+        // Reuse the real validation (plan D10): allowed credit types and a positive amount.
+        // The returned line is discarded; the fake keeps its own simple state.
+        LedgerLine.credit(type, amount, reference);
         WalletState state = requireWallet(walletId);
         synchronized (state) {
             state.available = state.available.add(amount);
