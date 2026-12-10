@@ -49,4 +49,18 @@ public record PayLinkUser(
     public boolean isEnabled() {
         return true;
     }
+
+    /** The record default would include the password hash; never let it reach a log line. */
+    @Override
+    public String toString() {
+        return "PayLinkUser[subjectId="
+                + subjectId
+                + ", username="
+                + username
+                + ", role="
+                + role
+                + ", displayName="
+                + displayName
+                + "]";
+    }
 }

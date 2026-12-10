@@ -20,7 +20,6 @@ package "accounts" {
     * full_name : VARCHAR(120)
     * phone : VARCHAR(20) <<UNIQUE>>
     * email : VARCHAR(120) <<UNIQUE>>
-    * password_hash : VARCHAR(100)
     * verification_level : VARCHAR(10)  ' BASIC | VERIFIED
     blocked_until : TIMESTAMPTZ
     * created_at : TIMESTAMPTZ
@@ -39,8 +38,29 @@ package "accounts" {
     --
     * full_name : VARCHAR(120)
     * email : VARCHAR(120) <<UNIQUE>>
-    * password_hash : VARCHAR(100)
     * role : VARCHAR(10)  ' ADMIN | SUPPORT
+  }
+
+  entity user_account {
+    * id : UUID <<PK>>
+    --
+    * username : VARCHAR(60) <<UNIQUE>>
+    * password_hash : VARCHAR(100)
+    * role : VARCHAR(10)  ' CUSTOMER | AGENT | SUPPORT | ADMIN
+    * subject_id : UUID <<UNIQUE>>
+    * created_at : TIMESTAMPTZ
+    .. one login table for every role (V8); username = phone for customers ..
+  }
+
+  entity top_up {
+    * id : UUID <<PK>>
+    --
+    * wallet_id : UUID <<FK>>
+    * idempotency_key : VARCHAR(64)
+    * amount : NUMERIC(19,2)
+    * reference : VARCHAR(60) <<UNIQUE>>
+    * created_at : TIMESTAMPTZ
+    .. UNIQUE (wallet_id, idempotency_key) (V9) ..
   }
 
   entity wallet {
@@ -316,6 +336,10 @@ wallet }o..|| agent : owner_id
 wallet ||--o{ ledger_entry
 wallet ||--o{ hold
 hold ||--o{ ledger_entry
+wallet ||--o{ top_up
+user_account }o..|| customer : subject_id (CUSTOMER)
+user_account }o..|| agent : subject_id (AGENT)
+user_account }o..|| staff_user : subject_id (SUPPORT/ADMIN)
 biller ||--|{ biller_service
 biller_service ||--|{ service_input_field
 bill_inquiry ||--o| payment

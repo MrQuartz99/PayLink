@@ -20,6 +20,22 @@ package shared {
     +percent(rate : BigDecimal) : Money
     +isNegative() : boolean
   }
+
+  class PayLinkUser <<UserDetails>> {
+    +subjectId : UUID
+    +username : String
+    +passwordHash : String
+    +role : String
+    +displayName : String
+  }
+
+  class CurrentUser {
+    +username : String
+    +displayName : String
+    +role : String
+    +subjectId : UUID
+    +from(authentication : Authentication) : CurrentUser
+  }
 }
 
 ' ===================== accounts =====================
@@ -40,7 +56,6 @@ package accounts {
     +email : String
     +verificationLevel : VerificationLevel
     +blockedUntil : Instant
-    +walletId : UUID
     +isBlocked(now : Instant) : boolean
     +upgradeToVerified() : void
   }
@@ -49,7 +64,22 @@ package accounts {
     +id : UUID
     +shopName : String
     +terminalCode : String
+  }
+
+  class UserAccount {
+    +id : UUID
+    +username : String
+    +passwordHash : String
+    +role : String
+    +subjectId : UUID
+  }
+
+  class TopUp {
+    +id : UUID
     +walletId : UUID
+    +idempotencyKey : String
+    +amount : Money
+    +reference : String
   }
 
   class StaffUser {
@@ -122,6 +152,70 @@ package accounts {
     +open(ownerId : UUID, type : WalletOwnerType) : UUID
   }
 
+  interface CustomerService <<public API>> {
+    +profileOf(customerId : UUID) : CustomerProfile
+  }
+
+  class CustomerApplicationService <<application>> {
+    +profileOf(customerId : UUID) : CustomerProfile
+  }
+
+  class CustomerRegistration <<application>> {
+    +register(fullName : String, phone : String, email : String, password : String) : Registered
+  }
+
+  class TopUpPolicy <<domain>> {
+    +validate(amount : Money, minAmount : Money, maxAmount : Money, blockedUntil : Instant, now : Instant) : void
+  }
+
+  interface CardCharger <<domain port>> {
+    +charge(amount : Money) : boolean
+  }
+
+  class SimulatedCardCharger <<application adapter>> {
+    +charge(amount : Money) : boolean
+  }
+
+  class TopUpService <<application>> {
+    +topUp(customerId : UUID, idempotencyKey : String, amount : Money) : WalletSummaryInfo
+  }
+
+  class WalletReadService <<application>> {
+    +summary(customerId : UUID) : WalletSummaryInfo
+    +ledger(customerId : UUID, type : LedgerEntryType, page : int, size : int) : Page<LedgerEntryInfo>
+  }
+
+  class CustomerVerification <<application>> {
+    +verify(customerId : UUID, reason : String) : CustomerSummaryInfo
+  }
+
+  class CustomerAdminService <<application>> {
+    +list(query : String, level : VerificationLevel, page : int, size : int) : Page<CustomerSummaryInfo>
+  }
+
+  class AccountUserDetailsService <<application>> {
+    +loadUserByUsername(username : String) : UserDetails
+  }
+
+  class DemoDataSeeder <<ApplicationRunner>> {
+    +run(args : ApplicationArguments) : void
+  }
+
+  class CustomerController <<web>> {
+    +register(request : RegisterCustomerRequest) : RegisteredCustomerDto
+  }
+
+  class WalletController <<web>> {
+    +summary(authentication : Authentication) : WalletSummaryDto
+    +ledger(authentication : Authentication, type : String, page : int, size : int) : PageResponse<LedgerEntryDto>
+    +topUp(authentication : Authentication, idempotencyKey : String, request : TopUpRequest) : WalletSummaryDto
+  }
+
+  class AdminCustomersController <<web>> {
+    +listCustomers(query : String, level : String, page : int, size : int) : PageResponse<CustomerSummaryDto>
+    +verify(id : UUID, request : VerificationRequest) : CustomerSummaryDto
+  }
+
   enum VerificationLevel {
     BASIC
     VERIFIED
@@ -160,6 +254,18 @@ package accounts {
   WalletOpening ..> WalletRepository : uses
   WalletRepository ..> HoldRecord
   WalletRepository ..> Wallet
+  CustomerApplicationService ..|> CustomerService
+  SimulatedCardCharger ..|> CardCharger
+  TopUpService ..> CardCharger : charges simulated card
+  TopUpService ..> TopUpPolicy : range + blocked checks
+  TopUpService ..> WalletService : credit TOP_UP
+  CustomerController ..> CustomerRegistration
+  WalletController ..> TopUpService
+  WalletController ..> WalletReadService
+  AdminCustomersController ..> CustomerAdminService
+  AdminCustomersController ..> CustomerVerification
+  DemoDataSeeder ..> WalletOpening : demo wallets
+  AccountUserDetailsService ..> UserAccount : loads login by username
   Customer --> VerificationLevel
   StaffUser --> StaffRole
 }
