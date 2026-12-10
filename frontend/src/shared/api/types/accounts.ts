@@ -19,6 +19,7 @@ export interface WalletSummary {
   available: Money
   held: Money
   currency: 'EGP'
+  verificationLevel: VerificationLevel
 }
 
 // draft, owner A (FR-5)
@@ -41,7 +42,23 @@ export interface CustomerSummaryDto {
   id: string
   fullName: string
   phone: string
+  email: string
   level: VerificationLevel
   blockedUntil: string | null
   createdAt: string
+}
+
+// draft, owner A (FR-1). Customers sign in with their phone number as the username.
+export interface RegisterCustomerRequest {
+  fullName: string
+  phone: string
+  email: string
+  password: string
+}
+
+// draft, owner A (FR-1)
+export interface RegisteredCustomerDto {
+  customerId: string
+  walletId: string
+  level: VerificationLevel
 }
