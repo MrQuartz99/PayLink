@@ -17,10 +17,7 @@ public record LedgerLine(
 
     /** Credits only: TOP_UP, FEE_INCOME, COMMISSION, REFUND. Effect: (+a, 0). */
     public static LedgerLine credit(LedgerEntryType type, Money amount, String reference) {
-        if (type != LedgerEntryType.TOP_UP
-                && type != LedgerEntryType.FEE_INCOME
-                && type != LedgerEntryType.COMMISSION
-                && type != LedgerEntryType.REFUND) {
+        if (!isCreditType(type)) {
             throw new IllegalArgumentException("Not a credit type: " + type);
         }
         requirePositive(amount);
@@ -30,22 +27,32 @@ public record LedgerLine(
     /** Reserves money: effect (-a, +a). */
     public static LedgerLine hold(Money amount, String reference) {
         requirePositive(amount);
-        return new LedgerLine(
-                LedgerEntryType.HOLD, Money.zero().subtract(amount), amount, reference);
+        return new LedgerLine(LedgerEntryType.HOLD, negated(amount), amount, reference);
     }
 
     /** Spends held money for good: effect (0, -a). */
     public static LedgerLine capture(Money amount, String reference) {
         requirePositive(amount);
-        return new LedgerLine(
-                LedgerEntryType.CAPTURE, Money.zero(), Money.zero().subtract(amount), reference);
+        return new LedgerLine(LedgerEntryType.CAPTURE, Money.zero(), negated(amount), reference);
     }
 
     /** Gives held money back: effect (+a, -a). */
     public static LedgerLine release(Money amount, String reference) {
         requirePositive(amount);
-        return new LedgerLine(
-                LedgerEntryType.HOLD_RELEASE, amount, Money.zero().subtract(amount), reference);
+        return new LedgerLine(LedgerEntryType.HOLD_RELEASE, amount, negated(amount), reference);
+    }
+
+    /** The four types a plain credit may use; holds/captures/releases use their own factories. */
+    private static boolean isCreditType(LedgerEntryType type) {
+        return type == LedgerEntryType.TOP_UP
+                || type == LedgerEntryType.FEE_INCOME
+                || type == LedgerEntryType.COMMISSION
+                || type == LedgerEntryType.REFUND;
+    }
+
+    /** Negative of a positive amount (callers validate with requirePositive first). */
+    private static Money negated(Money amount) {
+        return Money.zero().subtract(amount);
     }
 
     private static void requirePositive(Money amount) {
