@@ -62,3 +62,8 @@ export interface RegisteredCustomerDto {
   walletId: string
   level: VerificationLevel
 }
+
+// draft, owner A (FR-2)
+export interface VerifyCustomerRequest {
+  reason: string
+}

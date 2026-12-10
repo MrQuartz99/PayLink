@@ -1,4 +1,5 @@
 import { http, HttpResponse } from 'msw'
+import { appendMockAudit, mockActor } from '@/mocks/audit'
 import { MOCK_CUSTOMERS, MOCK_LEDGER, MOCK_WALLET } from '@/mocks/fixtures'
 import { getScenario, mockDelay, problemResponse } from '@/mocks/utils'
 import type {
@@ -8,6 +9,8 @@ import type {
   RegisterCustomerRequest,
   RegisteredCustomerDto,
   TopUpRequest,
+  VerificationLevel,
+  VerifyCustomerRequest,
 } from '@/shared/api/types/accounts'
 import { addMoney } from '@/shared/money'
 
@@ -122,17 +125,26 @@ export const accountsHandlers = [
       ...walletState,
       available: addMoney(walletState.available, body.amount),
     }
+    const reference = topUpReference()
     ledgerState = [
       {
         id: crypto.randomUUID(),
         type: 'TOP_UP',
         amount: body.amount,
         signedDirection: '+',
-        reference: topUpReference(),
+        reference,
         createdAt: new Date().toISOString(),
       },
       ...ledgerState,
     ]
+    appendMockAudit({
+      ...mockActor(request),
+      action: 'MONEY_TOP_UP',
+      entityType: 'WALLET',
+      entityId: walletState.walletId,
+      amount: body.amount,
+      reason: reference,
+    })
     if (idempotencyKey) {
       topUpReplies.set(idempotencyKey, walletState)
     }
@@ -141,14 +153,61 @@ export const accountsHandlers = [
 
   http.get('/api/v1/admin/customers', async ({ request }) => {
     await mockDelay()
-    if (getScenario(request) === 'empty') {
-      return HttpResponse.json({ items: [], page: 0, size: 20, total: 0 })
+    const scenario = getScenario(request)
+    if (scenario === 'error') {
+      return problemResponse(500, 'INTERNAL_ERROR', 'Error', 'Simulated customer search error')
     }
+    const url = new URL(request.url)
+    const { page, size } = readPage(url, 20)
+    if (scenario === 'empty') {
+      return HttpResponse.json({ items: [], page, size, total: 0 })
+    }
+    const query = (url.searchParams.get('query') ?? '').trim().toLowerCase()
+    const level = url.searchParams.get('level') as VerificationLevel | null
+    const filtered = customersState
+      .filter((c) => !level || c.level === level)
+      .filter(
+        (c) =>
+          !query ||
+          c.fullName.toLowerCase().includes(query) ||
+          c.phone.includes(query) ||
+          c.email.includes(query),
+      )
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     return HttpResponse.json({
-      items: customersState,
-      page: 0,
-      size: 20,
-      total: customersState.length,
+      items: filtered.slice(page * size, page * size + size),
+      page,
+      size,
+      total: filtered.length,
     })
+  }),
+
+  http.post('/api/v1/admin/customers/:id/verification', async ({ request, params }) => {
+    await mockDelay()
+    const path = `/api/v1/admin/customers/${String(params.id)}/verification`
+    if (getScenario(request) === 'error') {
+      return problemResponse(500, 'INTERNAL_ERROR', 'Error', 'Simulated verification error', path)
+    }
+    const index = customersState.findIndex((c) => c.id === params.id)
+    if (index < 0) {
+      return problemResponse(404, 'CUSTOMER_NOT_FOUND', 'Not Found', 'Customer not found', path)
+    }
+    const current = customersState[index]
+    // Idempotent like the backend: verifying a verified customer changes nothing and audits nothing.
+    if (current.level === 'VERIFIED') {
+      return HttpResponse.json(current)
+    }
+    const body = (await request.json()) as VerifyCustomerRequest
+    const updated: CustomerSummaryDto = { ...current, level: 'VERIFIED' }
+    customersState[index] = updated
+    appendMockAudit({
+      ...mockActor(request),
+      action: 'CUSTOMER_VERIFIED',
+      entityType: 'CUSTOMER',
+      entityId: updated.id,
+      amount: null,
+      reason: body.reason,
+    })
+    return HttpResponse.json(updated)
   }),
 ]
