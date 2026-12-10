@@ -23,10 +23,18 @@ public final class TopUpPolicy {
         Objects.requireNonNull(minAmount, "minAmount must not be null");
         Objects.requireNonNull(maxAmount, "maxAmount must not be null");
         Objects.requireNonNull(now, "now must not be null");
+        checkNotBlocked(blockedUntil, now);
+        checkWithinRange(amount, minAmount, maxAmount);
+    }
+
+    private void checkNotBlocked(Instant blockedUntil, Instant now) {
         if (blockedUntil != null && blockedUntil.isAfter(now)) {
             throw new BusinessRuleException(
                     "ACCOUNT_BLOCKED", "Account is blocked until " + blockedUntil);
         }
+    }
+
+    private void checkWithinRange(Money amount, Money minAmount, Money maxAmount) {
         if (amount.isLessThan(minAmount) || amount.isGreaterThan(maxAmount)) {
             throw new BusinessRuleException(
                     "TOP_UP_OUT_OF_RANGE",
