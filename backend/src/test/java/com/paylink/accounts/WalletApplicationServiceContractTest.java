@@ -111,6 +111,26 @@ class WalletApplicationServiceContractTest extends WalletServiceContract {
     }
 
     @Test
+    void databaseRefusesASecondFinalEntryForTheSameHold() {
+        UUID walletId = openWalletWith(UUID.randomUUID(), Money.of("500.00"));
+        UUID holdId = walletService.hold(walletId, Money.of("100.00"), "PAY-FINAL-INDEX");
+        walletService.capture(holdId);
+
+        // Even bypassing the service, the database refuses a HOLD_RELEASE after CAPTURE:
+        // unique index uq_ledger_entry_hold_final in V4 (capture-vs-release race guard).
+        assertThatThrownBy(
+                        () ->
+                                jdbcTemplate.update(
+                                        "INSERT INTO accounts.ledger_entry"
+                                                + " (id, wallet_id, type, available_delta, held_delta, reference, hold_id)"
+                                                + " VALUES (?, ?, 'HOLD_RELEASE', 100.00, -100.00, 'PAY-FINAL-INDEX', ?)",
+                                        UUID.randomUUID(),
+                                        walletId,
+                                        holdId))
+                .isInstanceOf(DataAccessException.class);
+    }
+
+    @Test
     void auditLogRowsCannotBeUpdatedOrDeleted() {
         UUID auditId = UUID.randomUUID();
         jdbcTemplate.update(

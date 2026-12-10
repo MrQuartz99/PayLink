@@ -60,7 +60,11 @@ public class JpaWalletRepositoryAdapter implements WalletRepository {
 
     @Override
     public Optional<HoldRecord> findHold(UUID holdId) {
-        return holdJpaRepository.findById(holdId).map(this::toHoldRecord);
+        // Scalar query, not findById (see HoldJpaRepository): the re-read after the wallet
+        // lock in capture/release must see the other transaction's committed status. A
+        // findById here would return the stale entity Hibernate loaded before the lock, so
+        // a racing capture+release could both succeed.
+        return holdJpaRepository.findScalarById(holdId).map(this::toHoldRecord);
     }
 
     @Override
@@ -74,16 +78,27 @@ public class JpaWalletRepositoryAdapter implements WalletRepository {
 
     @Override
     public void markHold(UUID holdId, HoldStatus status) {
-        holdJpaRepository
-                .findById(holdId)
-                .ifPresent(
-                        hold -> {
-                            if (status == HoldStatus.CAPTURED) {
-                                hold.markCaptured();
-                            } else if (status == HoldStatus.RELEASED) {
-                                hold.markReleased();
-                            }
-                        });
+        // The caller has already checked the hold exists and is ACTIVE (under the wallet
+        // lock). If it is missing anyway, fail loudly instead of silently skipping the
+        // status change: a hold that stays ACTIVE after capture/release would corrupt
+        // the held balance.
+        HoldEntity hold =
+                holdJpaRepository
+                        .findById(holdId)
+                        .orElseThrow(
+                                () ->
+                                        new IllegalStateException(
+                                                "Hold not found when marking "
+                                                        + status
+                                                        + ": "
+                                                        + holdId));
+        if (status == HoldStatus.CAPTURED) {
+            hold.markCaptured();
+        } else if (status == HoldStatus.RELEASED) {
+            hold.markReleased();
+        } else {
+            throw new IllegalStateException("A hold cannot be marked back to ACTIVE: " + holdId);
+        }
     }
 
     @Override
@@ -118,13 +133,13 @@ public class JpaWalletRepositoryAdapter implements WalletRepository {
                         });
     }
 
-    private HoldRecord toHoldRecord(HoldEntity hold) {
+    private HoldRecord toHoldRecord(HoldJpaRepository.HoldProjection row) {
         return new HoldRecord(
-                hold.getId(),
-                hold.getWalletId(),
-                Money.of(hold.getAmount()),
-                hold.getReference(),
-                hold.getStatus());
+                row.getId(),
+                row.getWalletId(),
+                Money.of(row.getAmount()),
+                row.getReference(),
+                row.getStatus());
     }
 
     private Money toMoney(BigDecimal value) {

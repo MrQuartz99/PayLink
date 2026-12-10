@@ -126,6 +126,8 @@ public class WalletApplicationService implements WalletService {
         requireLockedWallet(hold.walletId());
         // Re-read under the wallet lock: a concurrent capture/release may have committed while
         // we waited for the lock. This re-read is what makes capture/release idempotent (D5).
+        // findHold reads plain column values from the database (see JpaWalletRepositoryAdapter),
+        // so this cannot return the stale entity Hibernate loaded before the lock.
         HoldRecord locked = requireHold(holdId);
         if (locked.status() == target) {
             return; // already in this final state: retry-safe no-op, no second ledger entry

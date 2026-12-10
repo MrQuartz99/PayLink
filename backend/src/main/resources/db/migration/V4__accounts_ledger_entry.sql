@@ -30,6 +30,14 @@ CREATE INDEX idx_ledger_entry_wallet ON accounts.ledger_entry (wallet_id, create
 CREATE UNIQUE INDEX uq_ledger_entry_hold_type
     ON accounts.ledger_entry (hold_id, type) WHERE hold_id IS NOT NULL;
 
+-- At most one final entry per hold across CAPTURE and HOLD_RELEASE together: the index
+-- above allows one of each, which would let a capture+release race both commit (money
+-- back to the customer AND spent at the biller, held negative). This closes that at
+-- the database, independently of application-level locking/caching.
+CREATE UNIQUE INDEX uq_ledger_entry_hold_final
+    ON accounts.ledger_entry (hold_id)
+    WHERE hold_id IS NOT NULL AND type IN ('CAPTURE', 'HOLD_RELEASE');
+
 -- FR-5 / NFR-1: balances come from an immutable ledger.
 CREATE FUNCTION accounts.reject_ledger_change() RETURNS trigger
 LANGUAGE plpgsql
