@@ -1,7 +1,9 @@
 package com.paylink.accounts.domain;
 
+import com.paylink.accounts.InsufficientFundsException;
 import com.paylink.shared.Money;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -23,12 +25,23 @@ public final class Wallet {
 
     /** Builds a snapshot by summing the available/held deltas of every ledger line. */
     public static Wallet fromLedger(UUID walletId, List<LedgerLine> lines) {
-        throw new UnsupportedOperationException("not implemented yet");
+        Objects.requireNonNull(walletId, "walletId must not be null");
+        Objects.requireNonNull(lines, "lines must not be null");
+        Money available = Money.zero();
+        Money held = Money.zero();
+        for (LedgerLine line : lines) {
+            available = available.add(line.availableDelta());
+            held = held.add(line.heldDelta());
+        }
+        return new Wallet(walletId, available, held);
     }
 
     /** Builds a snapshot from SQL SUM() results (used by the application service). */
     public static Wallet ofBalances(UUID walletId, Money available, Money held) {
-        throw new UnsupportedOperationException("not implemented yet");
+        Objects.requireNonNull(walletId, "walletId must not be null");
+        Objects.requireNonNull(available, "available must not be null");
+        Objects.requireNonNull(held, "held must not be null");
+        return new Wallet(walletId, available, held);
     }
 
     public UUID walletId() {
@@ -49,6 +62,14 @@ public final class Wallet {
      * Returns the HOLD ledger line on success; this wallet is not mutated.
      */
     public LedgerLine placeHold(Money amount, String reference) {
-        throw new UnsupportedOperationException("not implemented yet");
+        Objects.requireNonNull(amount, "amount must not be null");
+        if (amount.isZero() || amount.isNegative()) {
+            throw new IllegalArgumentException("amount must be positive: " + amount);
+        }
+        if (amount.isGreaterThan(available)) {
+            throw new InsufficientFundsException(
+                    "Insufficient available balance: " + available + " < " + amount);
+        }
+        return LedgerLine.hold(amount, reference);
     }
 }
