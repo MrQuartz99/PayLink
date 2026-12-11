@@ -11,4 +11,5 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 @ConfigurationProperties(prefix = "paylink.fees")
 public record FeesProperties(
-        @NotNull @DecimalMin("0.00") @DecimalMax("1.00") BigDecimal agentCommissionRate) {}
+        @NotNull @DecimalMin("0.00") @DecimalMax("1.00") BigDecimal agentCommissionRate,
+        @NotNull @DecimalMin("0.00") BigDecimal defaultFixedFee) {}
