@@ -24,8 +24,7 @@ class FeeStrategyTest {
 
     @Test
     void percentageStrategyAppliesMinimumFeeWhenCalculatedPercentageIsLower() {
-        FeeStrategy strategy =
-                new PercentageFeeStrategy(new BigDecimal("0.015"), Money.of("1.00"));
+        FeeStrategy strategy = new PercentageFeeStrategy(new BigDecimal("0.015"), Money.of("1.00"));
 
         Money fee = strategy.calculate(Money.of("50.00"));
 
@@ -34,8 +33,7 @@ class FeeStrategyTest {
 
     @Test
     void percentageStrategyUsesCalculatedRateAboveMinimumWithHalfUpRounding() {
-        FeeStrategy strategy =
-                new PercentageFeeStrategy(new BigDecimal("0.015"), Money.of("1.00"));
+        FeeStrategy strategy = new PercentageFeeStrategy(new BigDecimal("0.015"), Money.of("1.00"));
 
         assertThat(strategy.calculate(Money.of("200.00"))).isEqualTo(Money.of("3.00"));
         assertThat(strategy.calculate(Money.of("101.00"))).isEqualTo(Money.of("1.52"));
