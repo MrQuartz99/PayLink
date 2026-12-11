@@ -1,7 +1,6 @@
 package com.paylink.fees.domain;
 
 import com.paylink.shared.Money;
-import java.util.Objects;
 
 /**
  * Single fee bracket in a {@link TieredFeeStrategy}. A {@code null} {@code upTo} boundary denotes
@@ -10,17 +9,14 @@ import java.util.Objects;
 public record FeeTier(Money upTo, Money fee) {
 
     public FeeTier {
-        Objects.requireNonNull(fee, "fee must not be null");
-        if (fee.isNegative()) {
-            throw new IllegalArgumentException("Tier fee must not be negative");
-        }
+        FeeValidations.requireNonNegative(fee, "Tier fee");
         if (upTo != null && !upTo.isGreaterThan(Money.zero())) {
             throw new IllegalArgumentException("Tier upper bound must be positive");
         }
     }
 
     public boolean matches(Money amount) {
-        Objects.requireNonNull(amount, "amount must not be null");
+        FeeValidations.requireNonNegative(amount, "Bill amount");
         return upTo == null || !amount.isGreaterThan(upTo);
     }
 }
