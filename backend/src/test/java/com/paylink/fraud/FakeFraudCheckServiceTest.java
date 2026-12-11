@@ -4,32 +4,30 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.paylink.accounts.VerificationLevel;
 import com.paylink.shared.Money;
-import java.time.Instant;
-import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
-// TODO(Member D): extend FraudCheckServiceContract
-class FakeFraudCheckServiceTest {
+class FakeFraudCheckServiceTest extends FraudCheckServiceContract {
+
+    private final FakeFraudCheckService fraud = new FakeFraudCheckService();
+
+    @Override
+    protected FraudCheckService fraudCheckService() {
+        fraud.usePolicyRules();
+        return fraud;
+    }
 
     @Test
-    void allowsByDefaultAndSupportsScriptedRejection() {
-        FakeFraudCheckService fraud = new FakeFraudCheckService();
-        FraudCheckRequest req =
-                new FraudCheckRequest(
-                        UUID.randomUUID(),
-                        Money.of("100.00"),
-                        VerificationLevel.BASIC,
-                        null,
-                        Money.zero(),
-                        0,
-                        Instant.now());
-
-        assertThat(fraud.check(req).passed()).isTrue();
+    void recordsRequestsAndSupportsScriptedOverrides() {
+        FraudCheckRequest excessiveAmount =
+                request(Money.of("25000.00"), VerificationLevel.BASIC, null, Money.zero(), 0);
 
         fraud.rejectWith("DAILY_LIMIT_EXCEEDED", "Daily limit exceeded");
-        FraudResult rejected = fraud.check(req);
+        FraudResult rejected = fraud.check(excessiveAmount);
         assertThat(rejected.passed()).isFalse();
         assertThat(rejected.code()).isEqualTo("DAILY_LIMIT_EXCEEDED");
+
+        fraud.allowAll();
+        assertThat(fraud.check(excessiveAmount).passed()).isTrue();
         assertThat(fraud.requests()).hasSize(2);
     }
 }

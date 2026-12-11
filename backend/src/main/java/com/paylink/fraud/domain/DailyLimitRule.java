@@ -28,6 +28,9 @@ public class DailyLimitRule extends FraudRule {
     protected FraudResult evaluate(FraudCheckRequest request) {
         Money amount = Objects.requireNonNull(request.amount(), "amount must not be null");
         Money paidToday = Objects.requireNonNull(request.paidToday(), "paidToday must not be null");
+        if (amount.isNegative() || paidToday.isNegative()) {
+            throw new IllegalArgumentException("amount and paidToday must not be negative");
+        }
         VerificationLevel level =
                 Objects.requireNonNull(
                         request.verificationLevel(), "verificationLevel must not be null");
