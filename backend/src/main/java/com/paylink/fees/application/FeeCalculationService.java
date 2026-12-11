@@ -18,7 +18,6 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Application layer implementation of {@link FeeService}. Resolves database-backed fee rules and
@@ -27,7 +26,6 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Primary
-@Transactional(readOnly = true)
 public class FeeCalculationService implements FeeService {
 
     private final FeeRuleRepository feeRuleRepository;
