@@ -7,6 +7,8 @@
 **Related Requirements:** FR-8, FR-13, FR-15, FR-26, HC-7, HC-8, NFR-3, NFR-4
 
 > **Scope note (FR-15):** NetCo uses a daily CSV batch protocol for payment submission and confirmation. It is designed for in Phase 2 (`BillerGateway` adapter in `com.paylink.integration.netco`) and optionally exercised as the pluggable biller architecture proof alongside HC-8.
+>
+> **Specification discrepancy to confirm:** the Student Brief section 2.4 (page 4) says NetCo has no live inquiry, while this repository contract defines a REST/JSON inquiry endpoint in section 2. The current Member C adapter follows this repository contract and includes that endpoint. Confirm with the instructor/team which specification is authoritative before merging; if the Student Brief takes precedence, remove the inquiry endpoint and define how the payment amount is obtained for NetCo.
 
 ---
 

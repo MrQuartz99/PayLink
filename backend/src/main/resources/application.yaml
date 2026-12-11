@@ -61,16 +61,22 @@ paylink:
     retry-delays: [PT1M, PT5M, PT15M]
   integration:
     biller-timeout: PT10S
+    executor:
+      core-pool-size: 4
+      max-pool-size: 20
+      keep-alive: PT60S
     billers:
       electroco:
-        base-url: http://localhost:9090/electroco
+        base-url: ${ELECTROCO_BILLER_URL:http://localhost:9090/electroco}
       aquaco:
-        base-url: http://localhost:9090/aquaco
+        base-url: ${AQUACO_BILLER_URL:http://localhost:9090/aquaco}
       topupnet:
-        base-url: http://localhost:9090/topupnet
+        base-url: ${TOPUPNET_BILLER_URL:http://localhost:9090/topupnet}
+        callback-url: ${TOPUPNET_CALLBACK_URL:http://localhost:8080/api/v1/callbacks/topupnet}
         callback-secret: ${TOPUPNET_CALLBACK_SECRET:local-dev-secret}
+        callback-timestamp-window: PT5M
       netco:
-        base-url: http://localhost:9090/netco
+        base-url: ${NETCO_BILLER_URL:http://localhost:9090/netco}
   fees:
     agent-commission-rate: 0.40
   fraud:
@@ -95,3 +101,25 @@ management:
     health:
       probes:
         enabled: true
+
+# All configured billers use the same defaults. A new biller is picked up from
+# paylink.integration.billers without adding another Resilience4j instance block.
+resilience4j:
+  timelimiter:
+    configs:
+      default:
+        timeout-duration: ${paylink.integration.biller-timeout}
+        cancel-running-future: true
+  bulkhead:
+    configs:
+      default:
+        max-concurrent-calls: ${paylink.integration.executor.max-pool-size}
+        max-wait-duration: 0
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 2

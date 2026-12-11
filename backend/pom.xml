@@ -32,6 +32,7 @@
         <spotless-maven-plugin.version>2.46.1</spotless-maven-plugin.version>
         <springdoc-openapi.version>3.2.1</springdoc-openapi.version>
         <wiremock.version>3.13.2</wiremock.version>
+        <resilience4j.version>2.4.0</resilience4j.version>
         <jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
         <!-- switched to true at M2 (plan section 2) -->
         <jacoco.haltOnFailure>false</jacoco.haltOnFailure>
@@ -60,6 +61,15 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-restclient</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.resilience4j</groupId>
+            <artifactId>resilience4j-spring-boot4</artifactId>
+            <version>${resilience4j.version}</version>
         </dependency>
         <dependency>
             <groupId>org.springdoc</groupId>
