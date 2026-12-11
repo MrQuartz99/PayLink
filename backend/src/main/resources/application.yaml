@@ -79,6 +79,7 @@ paylink:
         base-url: ${NETCO_BILLER_URL:http://localhost:9090/netco}
   fees:
     agent-commission-rate: 0.40
+    default-fixed-fee: 2.50
   fraud:
     single-payment-min: 5.00
     single-payment-max: 10000.00
