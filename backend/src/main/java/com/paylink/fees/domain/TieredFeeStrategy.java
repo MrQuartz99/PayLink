@@ -28,10 +28,7 @@ public record TieredFeeStrategy(List<FeeTier> tiers) implements FeeStrategy {
 
     @Override
     public Money calculate(Money amount) {
-        Objects.requireNonNull(amount, "amount must not be null");
-        if (amount.isNegative()) {
-            throw new IllegalArgumentException("Bill amount must not be negative");
-        }
+        FeeValidations.requireNonNegative(amount, "Bill amount");
         for (FeeTier tier : tiers) {
             if (tier.matches(amount)) {
                 return tier.fee();

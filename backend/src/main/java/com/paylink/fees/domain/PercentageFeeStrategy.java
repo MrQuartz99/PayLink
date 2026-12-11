@@ -12,21 +12,15 @@ public record PercentageFeeStrategy(BigDecimal rate, Money minimum) implements F
 
     public PercentageFeeStrategy {
         Objects.requireNonNull(rate, "rate must not be null");
-        Objects.requireNonNull(minimum, "minimum must not be null");
         if (rate.signum() < 0 || rate.compareTo(BigDecimal.ONE) > 0) {
             throw new IllegalArgumentException("Percentage rate must be between 0 and 1");
         }
-        if (minimum.isNegative()) {
-            throw new IllegalArgumentException("Minimum fee must not be negative");
-        }
+        FeeValidations.requireNonNegative(minimum, "Minimum fee");
     }
 
     @Override
     public Money calculate(Money amount) {
-        Objects.requireNonNull(amount, "amount must not be null");
-        if (amount.isNegative()) {
-            throw new IllegalArgumentException("Bill amount must not be negative");
-        }
+        FeeValidations.requireNonNegative(amount, "Bill amount");
         Money calculated = amount.multiply(rate);
         return Money.max(calculated, minimum);
     }

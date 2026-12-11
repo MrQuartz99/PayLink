@@ -19,7 +19,7 @@ public record PromotionFeeStrategy(Promotion promotion, FeeStrategy base, Instan
 
     @Override
     public Money calculate(Money amount) {
-        Objects.requireNonNull(amount, "amount must not be null");
+        FeeValidations.requireNonNegative(amount, "Bill amount");
         return promotion.isActive(at) ? Money.zero() : base.calculate(amount);
     }
 }
