@@ -1,13 +1,26 @@
 import type { Money, PaymentStatus } from '@/shared/api/types/common'
 
-// draft, owner C (FR-17)
 export interface AgentPayRequest {
   customerPhone: string
   serviceId: string
   inputs: Record<string, string>
 }
 
-// draft, owner C (FR-17)
+export interface AgentPayInquiryRequest {
+  customerPhone: string
+  serviceId: string
+  inputs: Record<string, string>
+}
+
+export interface AgentPayInquiryResponse {
+  customerName: string
+  billerReference: string
+  billAmount: Money
+  fee: Money
+  total: Money
+  currency: 'EGP'
+}
+
 export interface AgentPaymentReceiptDto {
   reference: string
   status: PaymentStatus
