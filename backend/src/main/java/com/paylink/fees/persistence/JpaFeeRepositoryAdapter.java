@@ -10,12 +10,14 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Persistence outbound adapter: implements {@link FeeRuleRepository} and {@link
  * PromotionRepository} using Spring Data JPA and maps entities to plain-Java domain models.
  */
 @Repository
+@Transactional(readOnly = true)
 public class JpaFeeRepositoryAdapter implements FeeRuleRepository, PromotionRepository {
 
     private final FeeRuleJpaRepository feeRuleJpaRepository;
