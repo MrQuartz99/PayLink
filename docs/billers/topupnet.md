@@ -208,7 +208,7 @@ X-TopUpNet-Signature: sha256=9f8e7d6c5b4a3210fedcba9876543210abcdef1234567890abc
 
 - **Signature computation:**  
   `X-TopUpNet-Signature` = `"sha256=" + hexLower(HMAC_SHA256(key = callback-secret, data = timestamp + "." + rawRequestBody))`  
-  where `timestamp` is the exact `X-TopUpNet-Timestamp` header value and `rawRequestBody` is the exact UTF-8 JSON payload bytes. PayLink verifies the signature using constant-time comparison against `paylink.integration.billers.topupnet.callback-secret`.
+  where `timestamp` is the exact `X-TopUpNet-Timestamp` header value and `rawRequestBody` is the exact UTF-8 JSON payload bytes. PayLink verifies the signature using constant-time comparison against `paylink.integration.billers.topupnet.callback-secret`. The signed timestamp must be within the configured `paylink.integration.billers.topupnet.callback-timestamp-window` (five minutes by default), allowing the same window for clock skew in either direction; stale, future, or non-ISO-8601 timestamps are rejected before the callback is stored.
 
 ### Request Body (Success)
 

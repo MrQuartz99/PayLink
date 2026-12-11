@@ -184,12 +184,16 @@ package "integration" {
   }
 
   entity biller_callback {
-    * id : UUID <<PK>>
+    * event_id : VARCHAR(120) <<PK>>
     --
-    * biller_code : VARCHAR(20)
-    * payment_ref : VARCHAR(40)
-    * outcome : VARCHAR(20)
-    * duplicate : BOOLEAN  ' hard case 6: logged and ignored
+    * payment_ref : VARCHAR(120)
+    biller_reference : VARCHAR(120)
+    * status : VARCHAR(20)
+    amount : NUMERIC(19,2)
+    currency : VARCHAR(3)
+    error_code : VARCHAR(80)
+    message : TEXT
+    * occurred_at : TIMESTAMPTZ
     * received_at : TIMESTAMPTZ
   }
 }
