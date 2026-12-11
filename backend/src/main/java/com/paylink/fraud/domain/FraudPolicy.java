@@ -1,6 +1,7 @@
 package com.paylink.fraud.domain;
 
 import com.paylink.shared.Money;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -15,6 +16,14 @@ public record FraudPolicy(
         int velocityWindowSeconds,
         int velocityMaxPayments,
         int velocityBlockMinutes) {
+
+    public static final String KEY_SINGLE_PAYMENT_MIN = "single_payment_min";
+    public static final String KEY_SINGLE_PAYMENT_MAX = "single_payment_max";
+    public static final String KEY_DAILY_LIMIT_BASIC = "daily_limit_basic";
+    public static final String KEY_DAILY_LIMIT_VERIFIED = "daily_limit_verified";
+    public static final String KEY_VELOCITY_WINDOW_SECONDS = "velocity_window_seconds";
+    public static final String KEY_VELOCITY_MAX_PAYMENTS = "velocity_max_payments";
+    public static final String KEY_VELOCITY_BLOCK_MINUTES = "velocity_block_minutes";
 
     public FraudPolicy {
         Objects.requireNonNull(singlePaymentMin, "singlePaymentMin must not be null");
@@ -45,6 +54,25 @@ public record FraudPolicy(
     }
 
     /**
+     * Resolves a {@link FraudPolicy} from persisted key/value settings, falling back per key to
+     * {@code defaults} when absent or blank.
+     */
+    public static FraudPolicy fromSettings(Map<String, String> settings, FraudPolicy defaults) {
+        Objects.requireNonNull(defaults, "defaults must not be null");
+        Map<String, String> safe = settings == null ? Map.of() : settings;
+        return new FraudPolicy(
+                moneyOrDefault(safe.get(KEY_SINGLE_PAYMENT_MIN), defaults.singlePaymentMin()),
+                moneyOrDefault(safe.get(KEY_SINGLE_PAYMENT_MAX), defaults.singlePaymentMax()),
+                moneyOrDefault(safe.get(KEY_DAILY_LIMIT_BASIC), defaults.dailyLimitBasic()),
+                moneyOrDefault(safe.get(KEY_DAILY_LIMIT_VERIFIED), defaults.dailyLimitVerified()),
+                intOrDefault(
+                        safe.get(KEY_VELOCITY_WINDOW_SECONDS), defaults.velocityWindowSeconds()),
+                intOrDefault(safe.get(KEY_VELOCITY_MAX_PAYMENTS), defaults.velocityMaxPayments()),
+                intOrDefault(
+                        safe.get(KEY_VELOCITY_BLOCK_MINUTES), defaults.velocityBlockMinutes()));
+    }
+
+    /**
      * Builds the fraud rule chain: BlockedAccount -> SinglePaymentLimit -> DailyLimit -> Velocity.
      */
     public FraudRule buildRuleChain() {
@@ -53,5 +81,13 @@ public record FraudPolicy(
                 .linkWith(new DailyLimitRule(dailyLimitBasic, dailyLimitVerified))
                 .linkWith(new VelocityRule(velocityMaxPayments));
         return head;
+    }
+
+    private static Money moneyOrDefault(String raw, Money fallback) {
+        return raw == null || raw.isBlank() ? fallback : Money.of(raw);
+    }
+
+    private static int intOrDefault(String raw, int fallback) {
+        return raw == null || raw.isBlank() ? fallback : Integer.parseInt(raw.trim());
     }
 }
