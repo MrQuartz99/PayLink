@@ -102,25 +102,8 @@ public final class Payment {
             Money fee,
             Money total,
             Instant createdAt) {
-        Objects.requireNonNull(billAmount, "billAmount must not be null");
-        Objects.requireNonNull(fee, "fee must not be null");
-        Objects.requireNonNull(total, "total must not be null");
+        validateAmounts(billAmount, fee, total);
         Objects.requireNonNull(createdAt, "createdAt must not be null");
-        if (billAmount.isZero() || billAmount.isNegative()) {
-            throw new IllegalArgumentException("billAmount must be positive: " + billAmount);
-        }
-        if (fee.isNegative()) {
-            throw new IllegalArgumentException("fee must not be negative: " + fee);
-        }
-        if (!billAmount.add(fee).equals(total)) {
-            throw new IllegalArgumentException(
-                    "total must equal billAmount + fee: "
-                            + billAmount
-                            + " + "
-                            + fee
-                            + " != "
-                            + total);
-        }
 
         PaymentEvent initialEvent =
                 new PaymentEvent(
@@ -236,121 +219,75 @@ public final class Payment {
     }
 
     void applyFundsHeld(UUID holdId, Instant at) {
-        Objects.requireNonNull(at, "at must not be null");
-        PaymentStatus previous = this.status;
         this.holdId = Objects.requireNonNull(holdId, "holdId must not be null");
-        this.status = PaymentStatus.FUNDS_HELD;
-        this.updatedAt = at;
-        PaymentEvent event =
-                new PaymentEvent(
-                        UUID.randomUUID(),
-                        this.id,
-                        previous,
-                        PaymentStatus.FUNDS_HELD,
-                        "Funds held in wallet",
-                        at);
-        this.events.add(event);
-        this.uncommittedEvents.add(event);
+        recordTransition(PaymentStatus.FUNDS_HELD, "Funds held in wallet", at);
     }
 
     void applyRejection(String reason, Instant at) {
-        Objects.requireNonNull(at, "at must not be null");
-        PaymentStatus previous = this.status;
         this.failureReason = reason;
-        this.status = PaymentStatus.REJECTED;
-        this.updatedAt = at;
-        PaymentEvent event =
-                new PaymentEvent(
-                        UUID.randomUUID(), this.id, previous, PaymentStatus.REJECTED, reason, at);
-        this.events.add(event);
-        this.uncommittedEvents.add(event);
+        recordTransition(PaymentStatus.REJECTED, reason, at);
     }
 
     void applySentToBiller(Instant at) {
-        Objects.requireNonNull(at, "at must not be null");
-        PaymentStatus previous = this.status;
-        this.status = PaymentStatus.SENT_TO_BILLER;
-        this.updatedAt = at;
-        PaymentEvent event =
-                new PaymentEvent(
-                        UUID.randomUUID(),
-                        this.id,
-                        previous,
-                        PaymentStatus.SENT_TO_BILLER,
-                        "Payment request sent to biller",
-                        at);
-        this.events.add(event);
-        this.uncommittedEvents.add(event);
+        recordTransition(PaymentStatus.SENT_TO_BILLER, "Payment request sent to biller", at);
     }
 
     void applyConfirmation(String billerReference, Instant at) {
-        Objects.requireNonNull(at, "at must not be null");
-        PaymentStatus previous = this.status;
         this.billerReference = billerReference;
-        this.status = PaymentStatus.COMPLETED;
-        this.updatedAt = at;
-        PaymentEvent event =
-                new PaymentEvent(
-                        UUID.randomUUID(),
-                        this.id,
-                        previous,
-                        PaymentStatus.COMPLETED,
-                        billerReference == null
-                                ? "Payment confirmed by biller"
-                                : "Confirmed by biller (" + billerReference + ")",
-                        at);
-        this.events.add(event);
-        this.uncommittedEvents.add(event);
+        String note =
+                billerReference == null
+                        ? "Payment confirmed by biller"
+                        : "Confirmed by biller (" + billerReference + ")";
+        recordTransition(PaymentStatus.COMPLETED, note, at);
     }
 
     void applyFailure(String reason, Instant at) {
-        Objects.requireNonNull(at, "at must not be null");
-        PaymentStatus previous = this.status;
         this.failureReason = reason;
-        this.status = PaymentStatus.FAILED;
-        this.updatedAt = at;
-        PaymentEvent event =
-                new PaymentEvent(
-                        UUID.randomUUID(), this.id, previous, PaymentStatus.FAILED, reason, at);
-        this.events.add(event);
-        this.uncommittedEvents.add(event);
+        recordTransition(PaymentStatus.FAILED, reason, at);
     }
 
     void applyUnknown(String reason, Instant at) {
-        Objects.requireNonNull(at, "at must not be null");
-        PaymentStatus previous = this.status;
-        this.status = PaymentStatus.UNKNOWN;
-        this.updatedAt = at;
-        PaymentEvent event =
-                new PaymentEvent(
-                        UUID.randomUUID(), this.id, previous, PaymentStatus.UNKNOWN, reason, at);
-        this.events.add(event);
-        this.uncommittedEvents.add(event);
+        recordTransition(PaymentStatus.UNKNOWN, reason, at);
     }
 
     void applyRefund(String reason, Instant at) {
+        recordTransition(PaymentStatus.REFUNDED, reason, at);
+    }
+
+    private void recordTransition(PaymentStatus nextStatus, String reason, Instant at) {
         Objects.requireNonNull(at, "at must not be null");
         PaymentStatus previous = this.status;
-        this.status = PaymentStatus.REFUNDED;
+        this.status = nextStatus;
         this.updatedAt = at;
         PaymentEvent event =
-                new PaymentEvent(
-                        UUID.randomUUID(), this.id, previous, PaymentStatus.REFUNDED, reason, at);
+                new PaymentEvent(UUID.randomUUID(), this.id, previous, nextStatus, reason, at);
         this.events.add(event);
         this.uncommittedEvents.add(event);
     }
 
+    private static void validateAmounts(Money billAmount, Money fee, Money total) {
+        Objects.requireNonNull(billAmount, "billAmount must not be null");
+        Objects.requireNonNull(fee, "fee must not be null");
+        Objects.requireNonNull(total, "total must not be null");
+        if (billAmount.isZero() || billAmount.isNegative()) {
+            throw new IllegalArgumentException("billAmount must be positive: " + billAmount);
+        }
+        if (fee.isNegative()) {
+            throw new IllegalArgumentException("fee must not be negative: " + fee);
+        }
+        if (!billAmount.add(fee).equals(total)) {
+            throw new IllegalArgumentException(
+                    "total must equal billAmount + fee: "
+                            + billAmount
+                            + " + "
+                            + fee
+                            + " != "
+                            + total);
+        }
+    }
+
     private PaymentState state() {
-        return switch (this.status) {
-            case INITIATED -> new InitiatedState();
-            case FUNDS_HELD -> new FundsHeldState();
-            case SENT_TO_BILLER -> new SentToBillerState();
-            case UNKNOWN -> new UnknownState();
-            case COMPLETED -> new CompletedState();
-            case FAILED -> new FailedState();
-            case REJECTED -> new RejectedState();
-            case REFUNDED -> new RefundedState();
-        };
+        return PaymentStates.forStatus(this.status);
     }
 
     public UUID id() {
