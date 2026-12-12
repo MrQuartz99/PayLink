@@ -23,7 +23,6 @@ package "accounts" {
     * password_hash : VARCHAR(100)
     * verification_level : VARCHAR(10)  ' BASIC | VERIFIED
     blocked_until : TIMESTAMPTZ
-    * wallet_id : UUID <<FK>>
     * created_at : TIMESTAMPTZ
   }
 
@@ -32,7 +31,6 @@ package "accounts" {
     --
     * shop_name : VARCHAR(120)
     * terminal_code : VARCHAR(30) <<UNIQUE>>
-    * wallet_id : UUID <<FK>>
     * created_at : TIMESTAMPTZ
   }
 
@@ -48,9 +46,12 @@ package "accounts" {
   entity wallet {
     * id : UUID <<PK>>
     --
+    * owner_id : UUID <<UNIQUE>>
     * owner_type : VARCHAR(15)  ' CUSTOMER | AGENT | PAYLINK_FEES
     * currency : CHAR(3) = 'EGP'
+    * created_at : TIMESTAMPTZ
     .. locked with SELECT ... FOR UPDATE during a hold ..
+    .. no balance column: balances are SUM()s over ledger_entry ..
   }
 
   entity ledger_entry {
@@ -60,7 +61,8 @@ package "accounts" {
     * type : VARCHAR(15)  ' TOP_UP | HOLD | CAPTURE | HOLD_RELEASE | FEE_INCOME | COMMISSION | REFUND
     * available_delta : NUMERIC(19,2)
     * held_delta : NUMERIC(19,2)
-    * reference : VARCHAR(40)
+    * reference : VARCHAR(60)
+    hold_id : UUID <<FK>>
     * created_at : TIMESTAMPTZ
   }
 
@@ -69,8 +71,10 @@ package "accounts" {
     --
     * wallet_id : UUID <<FK>>
     * amount : NUMERIC(19,2)
+    * reference : VARCHAR(60)
     * status : VARCHAR(10)  ' ACTIVE | CAPTURED | RELEASED
     * created_at : TIMESTAMPTZ
+    * updated_at : TIMESTAMPTZ
   }
 }
 
@@ -295,21 +299,23 @@ package "audit" {
   entity audit_log {
     * id : UUID <<PK>>
     --
-    * actor_id : UUID
+    * actor : VARCHAR(100)
     * actor_role : VARCHAR(15)
     * action : VARCHAR(60)
     * entity_type : VARCHAR(40)
     * entity_id : VARCHAR(60)
+    amount : NUMERIC(19,2)
     reason : VARCHAR(200)
     * occurred_at : TIMESTAMPTZ
   }
 }
 
 ' ---------- foreign keys inside a module ----------
-customer }o--|| wallet
-agent }o--|| wallet
+wallet }o..|| customer : owner_id
+wallet }o..|| agent : owner_id
 wallet ||--o{ ledger_entry
 wallet ||--o{ hold
+hold ||--o{ ledger_entry
 biller ||--|{ biller_service
 biller_service ||--|{ service_input_field
 bill_inquiry ||--o| payment

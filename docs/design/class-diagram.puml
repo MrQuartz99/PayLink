@@ -59,12 +59,24 @@ package accounts {
     +role : StaffRole
   }
 
-  class Wallet {
-    +id : UUID
-    +ownerType : WalletOwnerType
-    +currency : String
-    +availableBalance() : Money
-    +heldBalance() : Money
+  class Wallet <<immutable snapshot>> {
+    +walletId : UUID
+    +available() : Money
+    +held() : Money
+    +placeHold(amount : Money, reference : String) : LedgerLine
+    +fromLedger(walletId : UUID, lines : List<LedgerLine>) : Wallet
+    +ofBalances(walletId : UUID, available : Money, held : Money) : Wallet
+  }
+
+  class LedgerLine <<immutable>> {
+    +type : LedgerEntryType
+    +availableDelta : Money
+    +heldDelta : Money
+    +reference : String
+    +credit(type : LedgerEntryType, amount : Money, reference : String) : LedgerLine
+    +hold(amount : Money, reference : String) : LedgerLine
+    +capture(amount : Money, reference : String) : LedgerLine
+    +release(amount : Money, reference : String) : LedgerLine
   }
 
   class LedgerEntry <<immutable>> {
@@ -77,11 +89,37 @@ package accounts {
     +createdAt : Instant
   }
 
-  class Hold {
+  class HoldRecord {
     +id : UUID
     +walletId : UUID
     +amount : Money
+    +reference : String
     +status : HoldStatus
+  }
+
+  interface WalletRepository <<domain port>> {
+    +lockWallet(walletId : UUID) : boolean
+    +walletExists(walletId : UUID) : boolean
+    +walletIdOfOwner(ownerId : UUID) : Optional<UUID>
+    +balances(walletId : UUID) : Wallet
+    +findHold(holdId : UUID) : Optional<HoldRecord>
+    +saveHold(walletId : UUID, amount : Money, reference : String) : UUID
+    +markHold(holdId : UUID, status : HoldStatus) : void
+    +append(walletId : UUID, line : LedgerLine, holdId : UUID) : UUID
+    +openWallet(ownerId : UUID, type : WalletOwnerType) : UUID
+  }
+
+  class WalletApplicationService <<application>> {
+    +balanceOf(walletId : UUID) : WalletBalance
+    +walletIdOf(ownerId : UUID) : UUID
+    +hold(walletId : UUID, amount : Money, paymentRef : String) : UUID
+    +capture(holdId : UUID) : void
+    +release(holdId : UUID) : void
+    +credit(walletId : UUID, amount : Money, type : LedgerEntryType, reference : String) : void
+  }
+
+  class WalletOpening <<application, internal>> {
+    +open(ownerId : UUID, type : WalletOwnerType) : UUID
   }
 
   enum VerificationLevel {
@@ -112,10 +150,16 @@ package accounts {
     RELEASED
   }
 
-  Customer --> "1" Wallet : owns
-  Agent --> "1" Wallet : owns
+  Customer --> "1" Wallet : owns (wallet.owner_id)
+  Agent --> "1" Wallet : owns (wallet.owner_id)
   Wallet "1" *-- "0..*" LedgerEntry : balance = sum of
-  Wallet "1" *-- "0..*" Hold
+  Wallet "1" *-- "0..*" HoldRecord
+  Wallet ..> LedgerLine : placeHold builds one
+  WalletApplicationService ..|> WalletService
+  WalletApplicationService ..> WalletRepository : uses (lock order D3)
+  WalletOpening ..> WalletRepository : uses
+  WalletRepository ..> HoldRecord
+  WalletRepository ..> Wallet
   Customer --> VerificationLevel
   StaffUser --> StaffRole
 }
