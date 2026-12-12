@@ -24,7 +24,7 @@ public abstract class FeeServiceContract {
             UUID.fromString("22222222-0000-4000-8000-000000000004");
 
     protected static final Instant REGULAR_TIME = Instant.parse("2026-12-11T12:00:00Z");
-    protected static final Instant PROMOTION_TIME = Instant.parse("2027-01-15T12:00:00Z");
+    protected static final Instant PROMOTION_TIME = Instant.parse("2026-01-15T12:00:00Z");
 
     protected abstract FeeService feeService();
 

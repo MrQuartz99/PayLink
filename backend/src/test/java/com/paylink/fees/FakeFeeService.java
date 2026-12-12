@@ -115,8 +115,8 @@ public class FakeFeeService implements FeeService {
                                 UUID.fromString("88888888-0000-4000-8000-000000000001"),
                                 ELECTROCO_BILLER_ID,
                                 "New Year Electricity Zero Fee Promo",
-                                Instant.parse("2027-01-01T00:00:00Z"),
-                                Instant.parse("2027-01-31T23:59:59Z"),
+                                Instant.parse("2026-01-01T00:00:00Z"),
+                                Instant.parse("2026-01-31T23:59:59Z"),
                                 true));
     }
 
