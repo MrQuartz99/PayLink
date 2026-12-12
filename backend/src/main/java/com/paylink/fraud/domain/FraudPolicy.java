@@ -1,6 +1,7 @@
 package com.paylink.fraud.domain;
 
 import com.paylink.shared.Money;
+import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
 
@@ -55,7 +56,8 @@ public record FraudPolicy(
 
     /**
      * Resolves a {@link FraudPolicy} from persisted key/value settings, falling back per key to
-     * {@code defaults} when absent or blank.
+     * {@code defaults} when absent or blank. Throws {@link IllegalArgumentException} (including
+     * {@link NumberFormatException}) when a stored value is invalid.
      */
     public static FraudPolicy fromSettings(Map<String, String> settings, FraudPolicy defaults) {
         Objects.requireNonNull(defaults, "defaults must not be null");
@@ -79,7 +81,9 @@ public record FraudPolicy(
         FraudRule head = new BlockedAccountRule();
         head.linkWith(new SinglePaymentLimitRule(singlePaymentMin, singlePaymentMax))
                 .linkWith(new DailyLimitRule(dailyLimitBasic, dailyLimitVerified))
-                .linkWith(new VelocityRule(velocityMaxPayments));
+                .linkWith(
+                        new VelocityRule(
+                                velocityMaxPayments, Duration.ofMinutes(velocityBlockMinutes)));
         return head;
     }
 

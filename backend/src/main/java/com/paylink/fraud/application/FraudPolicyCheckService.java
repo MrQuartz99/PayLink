@@ -7,6 +7,8 @@ import com.paylink.fraud.domain.FraudPolicy;
 import com.paylink.fraud.domain.FraudSettingRepository;
 import com.paylink.shared.Money;
 import java.util.Objects;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Service;
 
@@ -18,6 +20,8 @@ import org.springframework.stereotype.Service;
 @Service
 @Primary
 public class FraudPolicyCheckService implements FraudCheckService {
+
+    private static final Logger log = LoggerFactory.getLogger(FraudPolicyCheckService.class);
 
     private final FraudSettingRepository settingRepository;
     private final FraudPolicy defaultPolicy;
@@ -41,8 +45,22 @@ public class FraudPolicyCheckService implements FraudCheckService {
     @Override
     public FraudResult check(FraudCheckRequest request) {
         Objects.requireNonNull(request, "request must not be null");
-        FraudPolicy policy =
-                FraudPolicy.fromSettings(settingRepository.findAllSettings(), defaultPolicy);
-        return policy.buildRuleChain().check(request);
+        return currentPolicy().buildRuleChain().check(request);
+    }
+
+    /**
+     * Reads {@code fraud.fraud_setting}; if a stored value cannot be parsed or breaks a policy
+     * invariant (e.g. min above max), uses the configured defaults instead of failing every
+     * payment.
+     */
+    private FraudPolicy currentPolicy() {
+        try {
+            return FraudPolicy.fromSettings(settingRepository.findAllSettings(), defaultPolicy);
+        } catch (IllegalArgumentException ex) {
+            log.warn(
+                    "Invalid fraud.fraud_setting values, using paylink.fraud defaults: {}",
+                    ex.getMessage());
+            return defaultPolicy;
+        }
     }
 }

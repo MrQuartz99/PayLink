@@ -77,6 +77,28 @@ class FraudPolicyCheckServiceTest {
                 .isEqualTo("SINGLE_PAYMENT_LIMIT_EXCEEDED");
     }
 
+    @Test
+    void fallsBackToFraudPropertiesWhenDatabaseSettingsAreInvalid() {
+        when(settingRepository.findAllSettings())
+                .thenReturn(Map.of(FraudPolicy.KEY_DAILY_LIMIT_BASIC, "not-a-number"));
+
+        FraudResult dailyExceeded =
+                service.check(request(Money.of("200.01"), Money.of("4800.00"), 0));
+
+        assertThat(dailyExceeded.passed()).isFalse();
+        assertThat(dailyExceeded.code()).isEqualTo("DAILY_LIMIT_EXCEEDED");
+    }
+
+    @Test
+    void fallsBackToFraudPropertiesWhenDatabaseSettingsBreakInvariants() {
+        when(settingRepository.findAllSettings())
+                .thenReturn(Map.of(FraudPolicy.KEY_SINGLE_PAYMENT_MIN, "20000.00"));
+
+        FraudResult allowed = service.check(request(Money.of("350.00"), Money.zero(), 0));
+
+        assertThat(allowed.passed()).isTrue();
+    }
+
     private static FraudCheckRequest request(
             Money amount, Money paidToday, int paymentsLastMinute) {
         return new FraudCheckRequest(

@@ -2,15 +2,25 @@ package com.paylink.fraud.domain;
 
 import com.paylink.fraud.FraudCheckRequest;
 import com.paylink.fraud.FraudResult;
+import java.time.Duration;
+import java.util.Objects;
 
-/** Rejects payment attempts once the configured maximum velocity count in the window is reached. */
+/**
+ * Rejects payment attempts once the configured maximum count in the velocity window is reached and
+ * asks the caller to block the customer for {@code blockFor} (FR-19).
+ */
 public class VelocityRule extends FraudRule {
 
     private final int maxPayments;
+    private final Duration blockFor;
 
-    public VelocityRule(int maxPayments) {
+    public VelocityRule(int maxPayments, Duration blockFor) {
         if (maxPayments < 1) {
             throw new IllegalArgumentException("Velocity max payments must be at least 1");
+        }
+        this.blockFor = Objects.requireNonNull(blockFor, "blockFor must not be null");
+        if (blockFor.isNegative() || blockFor.isZero()) {
+            throw new IllegalArgumentException("Velocity block duration must be positive");
         }
         this.maxPayments = maxPayments;
     }
@@ -21,9 +31,12 @@ public class VelocityRule extends FraudRule {
             throw new IllegalArgumentException("paymentsLastMinute must not be negative");
         }
         if (request.paymentsLastMinute() >= maxPayments) {
-            return FraudResult.reject(
+            return FraudResult.rejectAndBlock(
                     "VELOCITY_LIMIT_EXCEEDED",
-                    "Velocity limit exceeded; account temporarily blocked");
+                    "velocity limit exceeded; account blocked for "
+                            + blockFor.toMinutes()
+                            + " minutes",
+                    blockFor);
         }
         return FraudResult.allow();
     }
