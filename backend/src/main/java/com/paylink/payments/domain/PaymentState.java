@@ -27,30 +27,30 @@ public sealed interface PaymentState
     }
 
     default void onFundsHeld(Payment payment, UUID holdId, Instant at) {
-        throw new UnsupportedOperationException("not implemented yet");
+        throw new IllegalTransitionException(status(), PaymentStatus.FUNDS_HELD);
     }
 
     default void onRejected(Payment payment, String reason, Instant at) {
-        throw new UnsupportedOperationException("not implemented yet");
+        throw new IllegalTransitionException(status(), PaymentStatus.REJECTED);
     }
 
     default void onSentToBiller(Payment payment, Instant at) {
-        throw new UnsupportedOperationException("not implemented yet");
+        throw new IllegalTransitionException(status(), PaymentStatus.SENT_TO_BILLER);
     }
 
     default void onConfirmed(Payment payment, String billerReference, Instant at) {
-        throw new UnsupportedOperationException("not implemented yet");
+        throw new IllegalTransitionException(status(), PaymentStatus.COMPLETED);
     }
 
     default void onFailed(Payment payment, String reason, Instant at) {
-        throw new UnsupportedOperationException("not implemented yet");
+        throw new IllegalTransitionException(status(), PaymentStatus.FAILED);
     }
 
     default void onTimeout(Payment payment, String reason, Instant at) {
-        throw new UnsupportedOperationException("not implemented yet");
+        throw new IllegalTransitionException(status(), PaymentStatus.UNKNOWN);
     }
 
     default void onRefunded(Payment payment, String reason, Instant at) {
-        throw new UnsupportedOperationException("not implemented yet");
+        throw new IllegalTransitionException(status(), PaymentStatus.REFUNDED);
     }
 }
