@@ -6,6 +6,7 @@ import com.paylink.accounts.VerificationLevel;
 import com.paylink.fraud.FraudCheckRequest;
 import com.paylink.fraud.FraudResult;
 import com.paylink.shared.Money;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -140,7 +141,7 @@ class FraudRuleEvaluatorTest {
 
     @Test
     void enforcesVelocityLimitWhenMaxPaymentsReachedInWindow() {
-        FraudRule rule = new VelocityRule(5);
+        FraudRule rule = new VelocityRule(5, Duration.ofMinutes(10));
 
         FraudResult fifthPayment =
                 rule.check(
@@ -170,6 +171,10 @@ class FraudRuleEvaluatorTest {
         assertThat(fifthPayment.passed()).isTrue();
         assertThat(sixthPayment.passed()).isFalse();
         assertThat(sixthPayment.code()).isEqualTo("VELOCITY_LIMIT_EXCEEDED");
+        assertThat(sixthPayment.reason())
+                .isEqualTo("velocity limit exceeded; account blocked for 10 minutes");
+        assertThat(sixthPayment.blockFor()).isEqualTo(Duration.ofMinutes(10));
+        assertThat(fifthPayment.blockFor()).isNull();
         assertThat(seventhPayment.passed()).isFalse();
         assertThat(seventhPayment.code()).isEqualTo("VELOCITY_LIMIT_EXCEEDED");
     }

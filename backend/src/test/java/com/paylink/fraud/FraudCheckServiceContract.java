@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.paylink.accounts.VerificationLevel;
 import com.paylink.shared.Money;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -178,6 +179,9 @@ public abstract class FraudCheckServiceContract {
         assertThat(fifthAllowed.passed()).isTrue();
         assertThat(sixthRejected.passed()).isFalse();
         assertThat(sixthRejected.code()).isEqualTo("VELOCITY_LIMIT_EXCEEDED");
+        assertThat(sixthRejected.reason())
+                .isEqualTo("velocity limit exceeded; account blocked for 10 minutes");
+        assertThat(sixthRejected.blockFor()).isEqualTo(Duration.ofMinutes(10));
     }
 
     protected static FraudCheckRequest request(
