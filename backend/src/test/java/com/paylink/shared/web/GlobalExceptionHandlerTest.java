@@ -1,6 +1,7 @@
 package com.paylink.shared.web;
 
 import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @WebMvcTest(GlobalExceptionHandlerTest.TestThrowingController.class)
@@ -95,6 +97,41 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void mapsBadParameterTypeTo400Not500() throws Exception {
+        mockMvc.perform(get("/api/v1/test-errors/typed?page=abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+    }
+
+    @Test
+    void mapsUnsupportedMediaTypeTo415Not500() throws Exception {
+        mockMvc.perform(
+                        post("/api/v1/test-errors/validate")
+                                .contentType(MediaType.TEXT_PLAIN)
+                                .content("name=x"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("UNSUPPORTED_MEDIA_TYPE"));
+    }
+
+    @Test
+    void mapsUnknownRouteTo404Not500() throws Exception {
+        mockMvc.perform(get("/api/v1/does-not-exist"))
+                .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    @Test
+    void mapsWrongMethodTo405Not500() throws Exception {
+        mockMvc.perform(delete("/api/v1/test-errors/not-found"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));
+    }
+
+    @Test
     void mapsUnexpectedExceptionTo500WithoutLeakingMessage() throws Exception {
         mockMvc.perform(get("/api/v1/test-errors/boom"))
                 .andExpect(status().isInternalServerError())
@@ -136,5 +173,8 @@ class GlobalExceptionHandlerTest {
         void boom() {
             throw new IllegalStateException("secret database password leaked");
         }
+
+        @GetMapping("/typed")
+        void typed(@RequestParam int page) {}
     }
 }

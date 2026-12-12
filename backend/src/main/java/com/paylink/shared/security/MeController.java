@@ -14,12 +14,6 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Auth", description = "Authentication and current user endpoints")
 public class MeController {
 
-    private final SecurityProperties securityProperties;
-
-    public MeController(SecurityProperties securityProperties) {
-        this.securityProperties = securityProperties;
-    }
-
     @GetMapping("/me")
     @Operation(
             summary = "Get current user profile",
@@ -29,6 +23,6 @@ public class MeController {
     @ApiResponse(responseCode = "200", description = "Authenticated user profile")
     @ApiResponse(responseCode = "401", description = "Missing or invalid credentials")
     public CurrentUser me(Authentication authentication) {
-        return CurrentUser.from(authentication, securityProperties);
+        return CurrentUser.from(authentication);
     }
 }

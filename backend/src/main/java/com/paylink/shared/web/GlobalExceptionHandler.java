@@ -12,12 +12,15 @@ import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 /**
  * Translates exceptions into RFC 9457 {@link ProblemDetail} payloads with a stable {@code code}
@@ -119,6 +122,25 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleUnexpected(Exception ex, HttpServletRequest request) {
+        if (ex instanceof MethodArgumentTypeMismatchException typeMismatch) {
+            // Not an ErrorResponse (Spring 7), but still a client error: a query/path
+            // parameter that could not be converted (e.g. ?page=abc for an int parameter).
+            return buildProblem(
+                    HttpStatus.BAD_REQUEST,
+                    "Bad Request",
+                    "Invalid value for parameter '" + typeMismatch.getName() + "'",
+                    "BAD_REQUEST",
+                    request);
+        }
+        if (ex instanceof ErrorResponse errorResponse) {
+            // Spring MVC's own errors already carry the right status (400 bad parameter type,
+            // 404 unknown route, 405 wrong method, 415 wrong content type). Keep that status
+            // and body, and only add our stable code instead of flattening them all to 500.
+            ProblemDetail detail = errorResponse.getBody();
+            detail.setInstance(URI.create(request.getRequestURI()));
+            detail.setProperty("code", codeFor(errorResponse.getStatusCode()));
+            return detail;
+        }
         log.error(
                 "Unhandled exception for {} {}", request.getMethod(), request.getRequestURI(), ex);
         return buildProblem(
@@ -127,6 +149,16 @@ public class GlobalExceptionHandler {
                 "An unexpected error occurred",
                 "INTERNAL_ERROR",
                 request);
+    }
+
+    private String codeFor(HttpStatusCode status) {
+        return switch (status.value()) {
+            case 400 -> "BAD_REQUEST";
+            case 404 -> "NOT_FOUND";
+            case 405 -> "METHOD_NOT_ALLOWED";
+            case 415 -> "UNSUPPORTED_MEDIA_TYPE";
+            default -> "HTTP_" + status.value();
+        };
     }
 
     private ProblemDetail buildProblem(

@@ -1,5 +1,6 @@
 package com.paylink.accounts.persistence;
 
+import com.paylink.accounts.LedgerEntryType;
 import java.math.BigDecimal;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -24,5 +25,10 @@ public interface LedgerEntryJpaRepository extends JpaRepository<LedgerEntryEntit
                     + " from LedgerEntryEntity e where e.walletId = :walletId")
     BalanceProjection sumsByWalletId(@Param("walletId") UUID walletId);
 
-    Page<LedgerEntryEntity> findByWalletIdOrderByCreatedAtDesc(UUID walletId, Pageable pageable);
+    /** Newest first; {@code id} is the stable tiebreak for equal timestamps (plan E16). */
+    Page<LedgerEntryEntity> findByWalletIdOrderByCreatedAtDescIdAsc(
+            UUID walletId, Pageable pageable);
+
+    Page<LedgerEntryEntity> findByWalletIdAndTypeOrderByCreatedAtDescIdAsc(
+            UUID walletId, LedgerEntryType type, Pageable pageable);
 }

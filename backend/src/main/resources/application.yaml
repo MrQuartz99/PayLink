@@ -30,31 +30,42 @@ springdoc:
     path: /v3/api-docs
 
 paylink:
-  security:
-    demo-users:
-      - username: customer
-        password: ${PAYLINK_DEMO_PASSWORD:demo}
-        role: CUSTOMER
-        display-name: Nadia Hassan
-        subject-id: 33333333-0000-4000-8000-000000000001
-      - username: agent
-        password: ${PAYLINK_DEMO_PASSWORD:demo}
-        role: AGENT
-        display-name: Karim Adel
-        subject-id: 33333333-0000-4000-8000-000000000002
-      - username: support
-        password: ${PAYLINK_DEMO_PASSWORD:demo}
-        role: SUPPORT
-        display-name: Salma Nabil
-        subject-id: 33333333-0000-4000-8000-000000000003
-      - username: admin
-        password: ${PAYLINK_DEMO_PASSWORD:demo}
-        role: ADMIN
-        display-name: Tarek Mansour
-        subject-id: 33333333-0000-4000-8000-000000000004
   accounts:
     top-up-min: 10.00
     top-up-max: 30000.00
+    simulated-card:
+      # Amounts the simulated card declines (same test value the UI mock uses).
+      declined-amounts: [13.13]
+    # Hard cap for ?size= on paginated accounts lists (plan E16).
+    max-page-size: 100
+    # Demo logins seeded into the database at startup (plan E5/E6). All values are fake;
+    # the password is the shared demo password from PAYLINK_DEMO_PASSWORD, stored BCrypt-hashed.
+    demo:
+      enabled: ${PAYLINK_DEMO_ENABLED:true}
+      password: ${PAYLINK_DEMO_PASSWORD:demo}
+      opening-balance: 5000.00
+      users:
+        - username: customer
+          role: CUSTOMER
+          display-name: Nadia Hassan
+          subject-id: 33333333-0000-4000-8000-000000000001
+          phone: "01000000001"
+          email: customer@paylink.local
+        - username: agent
+          role: AGENT
+          display-name: Karim Adel
+          subject-id: 33333333-0000-4000-8000-000000000002
+          terminal-code: AGT-0001
+        - username: support
+          role: SUPPORT
+          display-name: Salma Nabil
+          subject-id: 33333333-0000-4000-8000-000000000003
+          email: support@paylink.local
+        - username: admin
+          role: ADMIN
+          display-name: Tarek Mansour
+          subject-id: 33333333-0000-4000-8000-000000000004
+          email: admin@paylink.local
   catalog: {}
   payments:
     inquiry-ttl: PT15M  # TODO(B): proposed default, owner to confirm
