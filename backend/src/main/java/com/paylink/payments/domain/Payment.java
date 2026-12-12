@@ -377,4 +377,8 @@ public final class Payment {
     public List<PaymentEvent> uncommittedEvents() {
         return List.copyOf(uncommittedEvents);
     }
+
+    public void clearUncommittedEvents() {
+        uncommittedEvents.clear();
+    }
 }
