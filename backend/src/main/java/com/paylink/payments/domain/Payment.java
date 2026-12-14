@@ -224,7 +224,7 @@ public final class Payment {
     }
 
     void applyRejection(String reason, Instant at) {
-        this.failureReason = reason;
+        this.failureReason = Objects.requireNonNull(reason, "reason must not be null");
         recordTransition(PaymentStatus.REJECTED, reason, at);
     }
 
@@ -242,7 +242,7 @@ public final class Payment {
     }
 
     void applyFailure(String reason, Instant at) {
-        this.failureReason = reason;
+        this.failureReason = Objects.requireNonNull(reason, "reason must not be null");
         recordTransition(PaymentStatus.FAILED, reason, at);
     }
 

@@ -24,7 +24,7 @@ CREATE TABLE payments.payment_event (
         'REJECTED',
         'REFUNDED'
     )),
-    reason      VARCHAR(200),
+    reason      TEXT,
     occurred_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
