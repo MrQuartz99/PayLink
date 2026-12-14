@@ -168,7 +168,8 @@ package "payments" {
     hold_id : UUID
     * status : VARCHAR(15)  ' INITIATED | FUNDS_HELD | SENT_TO_BILLER | UNKNOWN | COMPLETED | FAILED | REJECTED | REFUNDED
     biller_reference : VARCHAR(60)
-    failure_reason : VARCHAR(200)
+    failure_reason : TEXT
+    * version : BIGINT
     * created_at : TIMESTAMPTZ
     * updated_at : TIMESTAMPTZ
   }
@@ -179,7 +180,7 @@ package "payments" {
     * payment_id : UUID <<FK>>
     from_status : VARCHAR(15)
     * to_status : VARCHAR(15)
-    reason : VARCHAR(200)
+    reason : TEXT
     * occurred_at : TIMESTAMPTZ
   }
 
