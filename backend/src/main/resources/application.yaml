@@ -68,8 +68,10 @@ paylink:
           email: admin@paylink.local
   catalog: {}
   payments:
-    inquiry-ttl: PT15M  # TODO(B): proposed default, owner to confirm
+    inquiry-ttl: PT15M
     retry-delays: [PT1M, PT5M, PT15M]
+    fee-income-wallet-id: 00000000-0000-4000-8000-0000000000ff
+    max-page-size: 100
   integration:
     biller-timeout: PT10S
     executor:

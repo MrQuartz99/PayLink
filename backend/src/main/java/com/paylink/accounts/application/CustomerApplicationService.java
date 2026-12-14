@@ -5,8 +5,13 @@ import com.paylink.accounts.CustomerService;
 import com.paylink.accounts.domain.WalletRepository;
 import com.paylink.accounts.persistence.CustomerEntity;
 import com.paylink.accounts.persistence.CustomerJpaRepository;
+import com.paylink.audit.AdminActionPerformed;
 import com.paylink.shared.NotFoundException;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,11 +26,18 @@ public class CustomerApplicationService implements CustomerService {
 
     private final CustomerJpaRepository customerRepository;
     private final WalletRepository walletRepository;
+    private final ApplicationEventPublisher eventPublisher;
+    private final Clock clock;
 
     public CustomerApplicationService(
-            CustomerJpaRepository customerRepository, WalletRepository walletRepository) {
+            CustomerJpaRepository customerRepository,
+            WalletRepository walletRepository,
+            ApplicationEventPublisher eventPublisher,
+            Clock clock) {
         this.customerRepository = customerRepository;
         this.walletRepository = walletRepository;
+        this.eventPublisher = eventPublisher;
+        this.clock = clock;
     }
 
     @Override
@@ -54,5 +66,27 @@ public class CustomerApplicationService implements CustomerService {
                 customer.getVerificationLevel(),
                 customer.getBlockedUntil(),
                 walletId);
+    }
+
+    @Override
+    @Transactional
+    public void blockUntil(UUID customerId, Instant blockedUntil, String reason) {
+        Objects.requireNonNull(customerId, "customerId must not be null");
+        Objects.requireNonNull(blockedUntil, "blockedUntil must not be null");
+        Objects.requireNonNull(reason, "reason must not be null");
+
+        int updated = customerRepository.updateBlockedUntil(customerId, blockedUntil);
+        if (updated == 0) {
+            throw new NotFoundException("CUSTOMER_NOT_FOUND", "Customer not found: " + customerId);
+        }
+        eventPublisher.publishEvent(
+                new AdminActionPerformed(
+                        "SYSTEM",
+                        "SYSTEM",
+                        "CUSTOMER_BLOCKED",
+                        "CUSTOMER",
+                        customerId.toString(),
+                        reason,
+                        Instant.now(clock)));
     }
 }

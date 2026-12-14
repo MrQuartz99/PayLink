@@ -10,7 +10,12 @@ public interface PaymentService {
 
     PaymentResult pay(PayCommand cmd, String idempotencyKey);
 
-    void onBillerResult(String paymentRef, BillerOutcome outcome, String reason);
+    void onBillerResult(
+            String paymentRef, BillerOutcome outcome, String billerReference, String reason);
+
+    default void onBillerResult(String paymentRef, BillerOutcome outcome, String reason) {
+        onBillerResult(paymentRef, outcome, null, reason);
+    }
 
     Optional<PaymentView> findByReference(String paymentRef);
 }

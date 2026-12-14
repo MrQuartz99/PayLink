@@ -6,6 +6,7 @@ import com.paylink.fraud.FraudResult;
 import com.paylink.fraud.domain.FraudPolicy;
 import com.paylink.fraud.domain.FraudSettingRepository;
 import com.paylink.shared.Money;
+import java.time.Duration;
 import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,6 +47,11 @@ public class FraudPolicyCheckService implements FraudCheckService {
     public FraudResult check(FraudCheckRequest request) {
         Objects.requireNonNull(request, "request must not be null");
         return currentPolicy().buildRuleChain().check(request);
+    }
+
+    @Override
+    public Duration velocityWindow() {
+        return Duration.ofSeconds(currentPolicy().velocityWindowSeconds());
     }
 
     /**

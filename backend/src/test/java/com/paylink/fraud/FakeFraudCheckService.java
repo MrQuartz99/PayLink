@@ -2,6 +2,7 @@ package com.paylink.fraud;
 
 import com.paylink.fraud.domain.FraudPolicy;
 import com.paylink.shared.Money;
+import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -56,6 +57,11 @@ public class FakeFraudCheckService implements FraudCheckService {
             return override;
         }
         return defaultPolicy.buildRuleChain().check(request);
+    }
+
+    @Override
+    public Duration velocityWindow() {
+        return Duration.ofSeconds(defaultPolicy.velocityWindowSeconds());
     }
 
     public List<FraudCheckRequest> requests() {
