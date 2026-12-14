@@ -1,7 +1,9 @@
 package com.paylink.accounts;
 
 import com.paylink.shared.NotFoundException;
+import java.time.Instant;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -40,5 +42,26 @@ public class FakeCustomerService implements CustomerService {
             throw new NotFoundException("CUSTOMER_NOT_FOUND", "Customer not found: " + customerId);
         }
         return profile;
+    }
+
+    @Override
+    public void blockUntil(UUID customerId, Instant blockedUntil, String reason) {
+        Objects.requireNonNull(customerId, "customerId must not be null");
+        Objects.requireNonNull(blockedUntil, "blockedUntil must not be null");
+        Objects.requireNonNull(reason, "reason must not be null");
+        CustomerProfile updated =
+                customers.computeIfPresent(
+                        customerId,
+                        (id, existing) ->
+                                new CustomerProfile(
+                                        existing.id(),
+                                        existing.fullName(),
+                                        existing.phone(),
+                                        existing.level(),
+                                        blockedUntil,
+                                        existing.walletId()));
+        if (updated == null) {
+            throw new NotFoundException("CUSTOMER_NOT_FOUND", "Customer not found: " + customerId);
+        }
     }
 }

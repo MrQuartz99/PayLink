@@ -36,8 +36,6 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Payments", description = "Bill inquiry, payment execution, and payment history")
 public class PaymentController {
 
-    private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 80;
-
     private final PaymentOrchestrator paymentOrchestrator;
     private final PaymentReadService paymentReadService;
 
@@ -99,18 +97,6 @@ public class PaymentController {
                     "IDEMPOTENCY_KEY_REQUIRED",
                     "Idempotency-Key header is required",
                     null);
-        }
-        if (idempotencyKey.length() > MAX_IDEMPOTENCY_KEY_LENGTH) {
-            return badRequest(
-                    servletRequest,
-                    "VALIDATION_FAILED",
-                    "Request validation failed",
-                    List.of(
-                            new ValidationError(
-                                    "Idempotency-Key",
-                                    "must be at most "
-                                            + MAX_IDEMPOTENCY_KEY_LENGTH
-                                            + " characters")));
         }
 
         CurrentUser user = CurrentUser.from(authentication);

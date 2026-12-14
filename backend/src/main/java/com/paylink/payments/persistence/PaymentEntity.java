@@ -7,6 +7,7 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
@@ -69,8 +70,12 @@ public class PaymentEntity {
     @Column(name = "biller_reference", length = 60)
     private String billerReference;
 
-    @Column(name = "failure_reason", length = 200)
+    @Column(name = "failure_reason", columnDefinition = "TEXT")
     private String failureReason;
+
+    @Version
+    @Column(name = "version", nullable = false)
+    private long version;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
@@ -210,6 +215,10 @@ public class PaymentEntity {
 
     public String getFailureReason() {
         return failureReason;
+    }
+
+    public long getVersion() {
+        return version;
     }
 
     public Instant getCreatedAt() {

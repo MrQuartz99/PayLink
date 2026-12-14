@@ -1,6 +1,7 @@
 package com.paylink.accounts.persistence;
 
 import com.paylink.accounts.VerificationLevel;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
@@ -31,6 +32,10 @@ public interface CustomerJpaRepository extends JpaRepository<CustomerEntity, UUI
             @Param("id") UUID id,
             @Param("verified") VerificationLevel verified,
             @Param("basic") VerificationLevel basic);
+
+    @Modifying(clearAutomatically = true)
+    @Query("update CustomerEntity c set c.blockedUntil = :blockedUntil where c.id = :id")
+    int updateBlockedUntil(@Param("id") UUID id, @Param("blockedUntil") Instant blockedUntil);
 
     /**
      * Admin search (FR-2): case-insensitive "contains" on name, phone or email, optional level

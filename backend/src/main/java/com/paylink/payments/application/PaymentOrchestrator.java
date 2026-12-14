@@ -49,8 +49,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 /**
  * Application orchestrator implementing {@link PaymentService}: coordinates inquiry (FR-8),
@@ -73,6 +75,7 @@ public class PaymentOrchestrator implements PaymentService {
     private final IdempotencyRepository idempotencyRepository;
     private final PaymentsProperties properties;
     private final ApplicationEventPublisher eventPublisher;
+    private final TransactionOperations transactionOperations;
     private final Clock clock;
 
     public PaymentOrchestrator(
@@ -87,6 +90,7 @@ public class PaymentOrchestrator implements PaymentService {
             IdempotencyRepository idempotencyRepository,
             PaymentsProperties properties,
             ApplicationEventPublisher eventPublisher,
+            TransactionOperations transactionOperations,
             Clock clock) {
         this.catalogService = catalogService;
         this.customerService = customerService;
@@ -99,6 +103,7 @@ public class PaymentOrchestrator implements PaymentService {
         this.idempotencyRepository = idempotencyRepository;
         this.properties = properties;
         this.eventPublisher = eventPublisher;
+        this.transactionOperations = transactionOperations;
         this.clock = clock;
     }
 
@@ -162,7 +167,6 @@ public class PaymentOrchestrator implements PaymentService {
     }
 
     @Override
-    @Transactional
     public PaymentResult pay(PayCommand cmd, String idempotencyKey) {
         Objects.requireNonNull(cmd, "cmd must not be null");
         Objects.requireNonNull(cmd.inquiryId(), "inquiryId must not be null");
@@ -170,10 +174,34 @@ public class PaymentOrchestrator implements PaymentService {
         validateIdempotencyKey(idempotencyKey);
 
         String requestHash = PaymentRequestHasher.hash(cmd);
+        PreparedPayment prepared;
+        try {
+            prepared =
+                    transactionOperations.execute(
+                            status -> preparePayment(cmd, idempotencyKey, requestHash));
+        } catch (DataIntegrityViolationException ex) {
+            return replayAfterDuplicateKey(idempotencyKey, requestHash, ex);
+        }
+
+        if (prepared.result() != null) {
+            return prepared.result();
+        }
+
+        // Biller HTTP call runs outside any DB transaction so wallet row locks are released
+        // and the hold + idempotency record remain committed even if settlement later fails.
+        BillPaymentResponse billerResponse =
+                invokeBillerPay(prepared.paymentRef(), prepared.service(), prepared.inquiry());
+
+        return transactionOperations.execute(
+                status -> settlePayment(prepared.paymentId(), billerResponse));
+    }
+
+    private PreparedPayment preparePayment(
+            PayCommand cmd, String idempotencyKey, String requestHash) {
         Optional<IdempotencyRecord> existingRecord =
                 idempotencyRepository.findByKey(idempotencyKey);
         if (existingRecord.isPresent()) {
-            return replayIdempotent(existingRecord.get(), requestHash);
+            return PreparedPayment.finished(replayIdempotent(existingRecord.get(), requestHash));
         }
 
         Instant now = clock.instant();
@@ -208,6 +236,9 @@ public class PaymentOrchestrator implements PaymentService {
                         ? walletService.walletIdOf(cmd.agentId())
                         : customer.walletId();
 
+        // Check fraud BEFORE saving the new payment so the velocity count excludes it.
+        FraudResult fraud = checkFraud(customer, inquiry.billAmount(), now);
+
         UUID paymentId = UUID.randomUUID();
         String paymentRef = generateRef("PAY", paymentId);
         Payment payment =
@@ -226,17 +257,23 @@ public class PaymentOrchestrator implements PaymentService {
                         inquiry.total(),
                         now);
 
+        if (!fraud.passed()) {
+            payment.reject(fraud.reason(), now);
+            paymentRepository.save(payment);
+            idempotencyRepository.save(
+                    new IdempotencyRecord(
+                            UUID.randomUUID(), idempotencyKey, requestHash, payment.id(), now));
+            if (fraud.blockFor() != null) {
+                customerService.blockUntil(
+                        customer.id(), now.plus(fraud.blockFor()), fraud.reason());
+            }
+            return PreparedPayment.finished(toResult(payment));
+        }
+
         paymentRepository.save(payment);
         idempotencyRepository.save(
                 new IdempotencyRecord(
                         UUID.randomUUID(), idempotencyKey, requestHash, payment.id(), now));
-
-        FraudResult fraud = checkFraud(customer, inquiry.billAmount(), now);
-        if (!fraud.passed()) {
-            payment.reject(fraud.reason(), now);
-            paymentRepository.save(payment);
-            return toResult(payment);
-        }
 
         UUID holdId;
         try {
@@ -244,22 +281,64 @@ public class PaymentOrchestrator implements PaymentService {
         } catch (InsufficientFundsException ex) {
             payment.reject(ex.getMessage(), now);
             paymentRepository.save(payment);
-            return toResult(payment);
+            return PreparedPayment.finished(toResult(payment));
         }
 
         payment.markFundsHeld(holdId, now);
         payment.markSentToBiller(now);
         paymentRepository.save(payment);
+        return PreparedPayment.readyToSend(payment.id(), payment.reference(), service, inquiry);
+    }
 
-        BillPaymentResponse billerResponse = invokeBillerPay(payment, service, inquiry);
+    private PaymentResult settlePayment(UUID paymentId, BillPaymentResponse billerResponse) {
+        Payment payment =
+                paymentRepository
+                        .findById(paymentId)
+                        .orElseThrow(
+                                () ->
+                                        new NotFoundException(
+                                                "PAYMENT_NOT_FOUND",
+                                                "Payment not found: " + paymentId));
+        if (payment.isFinal()) {
+            return toResult(payment);
+        }
         applyBillerOutcome(payment, billerResponse, clock.instant());
-
         return toResult(payment);
+    }
+
+    private PaymentResult replayAfterDuplicateKey(
+            String idempotencyKey, String requestHash, DataIntegrityViolationException original) {
+        Optional<IdempotencyRecord> existing =
+                transactionOperations.execute(
+                        status -> idempotencyRepository.findByKey(idempotencyKey));
+        if (existing == null || existing.isEmpty()) {
+            throw original;
+        }
+        return transactionOperations.execute(
+                status -> replayIdempotent(existing.get(), requestHash));
+    }
+
+    private record PreparedPayment(
+            PaymentResult result,
+            UUID paymentId,
+            String paymentRef,
+            ServiceInfo service,
+            BillInquiry inquiry) {
+
+        static PreparedPayment finished(PaymentResult result) {
+            return new PreparedPayment(result, null, null, null, null);
+        }
+
+        static PreparedPayment readyToSend(
+                UUID paymentId, String paymentRef, ServiceInfo service, BillInquiry inquiry) {
+            return new PreparedPayment(null, paymentId, paymentRef, service, inquiry);
+        }
     }
 
     @Override
     @Transactional
-    public void onBillerResult(String paymentRef, BillerOutcome outcome, String reason) {
+    public void onBillerResult(
+            String paymentRef, BillerOutcome outcome, String billerReference, String reason) {
         Objects.requireNonNull(paymentRef, "paymentRef must not be null");
         Objects.requireNonNull(outcome, "outcome must not be null");
 
@@ -275,9 +354,11 @@ public class PaymentOrchestrator implements PaymentService {
         if (payment.isFinal()) {
             return;
         }
+        String effectiveBillerRef =
+                billerReference != null ? billerReference : payment.billerReference();
         applyBillerOutcome(
                 payment,
-                new BillPaymentResponse(outcome, payment.billerReference(), null, reason),
+                new BillPaymentResponse(outcome, effectiveBillerRef, null, reason),
                 clock.instant());
     }
 
@@ -312,7 +393,7 @@ public class PaymentOrchestrator implements PaymentService {
         Money paidToday = paymentRepository.sumPaidOrInFlightSince(customer.id(), startOfDay);
         int recentCount =
                 paymentRepository.countRecentPaymentsSince(
-                        customer.id(), now.minus(properties.velocityWindow()));
+                        customer.id(), now.minus(fraudCheckService.velocityWindow()));
 
         return fraudCheckService.check(
                 new FraudCheckRequest(
@@ -326,15 +407,12 @@ public class PaymentOrchestrator implements PaymentService {
     }
 
     private BillPaymentResponse invokeBillerPay(
-            Payment payment, ServiceInfo service, BillInquiry inquiry) {
+            String paymentRef, ServiceInfo service, BillInquiry inquiry) {
         BillerGateway gateway = billerGatewayFactory.forBiller(inquiry.billerCode());
         try {
             return gateway.pay(
                     new BillPaymentRequest(
-                            payment.reference(),
-                            service.code(),
-                            inquiry.inputs(),
-                            inquiry.billAmount()));
+                            paymentRef, service.code(), inquiry.inputs(), inquiry.billAmount()));
         } catch (BillerUnavailableException ex) {
             return new BillPaymentResponse(
                     BillerOutcome.NO_ANSWER, null, "BILLER_UNAVAILABLE", ex.getMessage());
@@ -431,7 +509,7 @@ public class PaymentOrchestrator implements PaymentService {
     }
 
     private static String generateRef(String prefix, UUID id) {
-        return prefix + "-" + id.toString().substring(0, 8).toUpperCase();
+        return prefix + "-" + id.toString().replace("-", "").toUpperCase();
     }
 
     private static String formatReason(String errorCode, String message, String fallback) {

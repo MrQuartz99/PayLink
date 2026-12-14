@@ -10,6 +10,7 @@ import com.paylink.accounts.VerificationLevel;
 import com.paylink.catalog.FakeCatalogService;
 import com.paylink.fees.FakeFeeService;
 import com.paylink.fraud.FakeFraudCheckService;
+import com.paylink.integration.BillerOutcome;
 import com.paylink.integration.BillerUnavailableException;
 import com.paylink.integration.FakeBillerGatewayFactory;
 import com.paylink.payments.BillInquiryView;
@@ -42,6 +43,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionOperations;
 
 /** Unit tests for {@link PaymentOrchestrator} running against all 5 module fakes (Issue #35). */
 class PaymentOrchestratorTest {
@@ -108,7 +110,6 @@ class PaymentOrchestratorTest {
                                 Duration.ofMinutes(5),
                                 Duration.ofMinutes(15)),
                         feeWalletId,
-                        Duration.ofSeconds(60),
                         100);
 
         orchestrator =
@@ -124,6 +125,7 @@ class PaymentOrchestratorTest {
                         idempotencyRepo,
                         properties,
                         publishedEvents::add,
+                        TransactionOperations.withoutTransaction(),
                         clock);
     }
 
@@ -353,6 +355,44 @@ class PaymentOrchestratorTest {
 
         assertThat(result.status()).isEqualTo(PaymentStatus.SENT_TO_BILLER);
         assertThat(walletService.balanceOf(customerWalletId).held()).isEqualTo(Money.of("101.50"));
+
+        orchestrator.onBillerResult(
+                result.reference(), BillerOutcome.CONFIRMED, "TOP-REF-42", "TopUpNet confirmed");
+        Payment settled = paymentRepo.findByReference(result.reference()).orElseThrow();
+        assertThat(settled.status()).isEqualTo(PaymentStatus.COMPLETED);
+        assertThat(settled.billerReference()).isEqualTo("TOP-REF-42");
+    }
+
+    @Test
+    void fr19VelocityLimitAllowsFivePaymentsAndBlocksCustomerOnSixth() {
+        gatewayFactory.gateway("ELECTROCO").inquiryAmount(Money.of("10.00")).willConfirm();
+        for (int i = 1; i <= 5; i++) {
+            BillInquiryView inquiry =
+                    orchestrator.inquire(
+                            new InquiryCommand(
+                                    customerId,
+                                    ELECTROCO_SERVICE_ID,
+                                    Map.of("meter_number", "12345678901")));
+            PaymentResult res =
+                    orchestrator.pay(
+                            new PayCommand(inquiry.inquiryId(), customerId, null), "K-VEL-" + i);
+            assertThat(res.status()).isEqualTo(PaymentStatus.COMPLETED);
+        }
+        assertThat(customerService.profileOf(customerId).blockedUntil()).isNull();
+
+        BillInquiryView sixthInquiry =
+                orchestrator.inquire(
+                        new InquiryCommand(
+                                customerId,
+                                ELECTROCO_SERVICE_ID,
+                                Map.of("meter_number", "12345678901")));
+        PaymentResult sixth =
+                orchestrator.pay(
+                        new PayCommand(sixthInquiry.inquiryId(), customerId, null), "K-VEL-6");
+
+        assertThat(sixth.status()).isEqualTo(PaymentStatus.REJECTED);
+        assertThat(customerService.profileOf(customerId).blockedUntil())
+                .isEqualTo(NOW.plus(Duration.ofMinutes(10)));
     }
 
     @Test

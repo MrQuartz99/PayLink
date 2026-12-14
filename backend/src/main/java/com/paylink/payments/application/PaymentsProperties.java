@@ -16,5 +16,4 @@ public record PaymentsProperties(
         @NotNull Duration inquiryTtl,
         @NotEmpty List<@NotNull Duration> retryDelays,
         @NotNull UUID feeIncomeWalletId,
-        @NotNull Duration velocityWindow,
         @Min(1) int maxPageSize) {}

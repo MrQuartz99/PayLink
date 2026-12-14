@@ -36,7 +36,8 @@ public class FakePaymentService implements PaymentService {
     }
 
     @Override
-    public void onBillerResult(String paymentRef, BillerOutcome outcome, String reason) {
+    public void onBillerResult(
+            String paymentRef, BillerOutcome outcome, String billerReference, String reason) {
         recordedResults.add(new RecordedBillerResult(paymentRef, outcome, reason));
         if (!appliedRefs.add(paymentRef)) {
             return;

@@ -89,7 +89,7 @@ public class JpaPaymentRepositoryAdapter implements PaymentRepository {
                                                     e.paymentId(),
                                                     e.fromStatus(),
                                                     e.toStatus(),
-                                                    truncateReason(e.reason()),
+                                                    e.reason(),
                                                     e.occurredAt()))
                             .toList();
             eventJpaRepository.saveAll(eventEntities);
@@ -170,12 +170,5 @@ public class JpaPaymentRepositoryAdapter implements PaymentRepository {
                 entity.getCreatedAt(),
                 entity.getUpdatedAt(),
                 events);
-    }
-
-    private static String truncateReason(String reason) {
-        if (reason == null || reason.length() <= 200) {
-            return reason;
-        }
-        return reason.substring(0, 200);
     }
 }

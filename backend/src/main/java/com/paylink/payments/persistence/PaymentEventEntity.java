@@ -30,7 +30,7 @@ public class PaymentEventEntity {
     @Column(name = "to_status", nullable = false, length = 15)
     private PaymentStatus toStatus;
 
-    @Column(name = "reason", length = 200)
+    @Column(name = "reason", columnDefinition = "TEXT")
     private String reason;
 
     @Column(name = "occurred_at", nullable = false)
