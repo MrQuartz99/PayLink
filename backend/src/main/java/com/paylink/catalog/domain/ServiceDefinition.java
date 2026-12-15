@@ -1,7 +1,11 @@
 package com.paylink.catalog.domain;
 
+import com.paylink.shared.BusinessRuleException;
 import com.paylink.shared.Money;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Domain rule object for biller service writes (plan F8): a service definition is only valid when
@@ -19,6 +23,9 @@ public final class ServiceDefinition {
     /** One input field of a service definition, as sent by an admin. */
     public record Field(String name, String label, String pattern, boolean required) {}
 
+    private static final Pattern FIELD_NAME = Pattern.compile("^[a-z][a-z0-9_]{1,39}$");
+    private static final int MAX_PATTERN_LENGTH = 200;
+
     private final String code;
     private final String name;
     private final Money minAmount;
@@ -34,25 +41,29 @@ public final class ServiceDefinition {
         this.inputFields = inputFields;
     }
 
-    /** Creates a validated definition. Skeleton: validation lands in the next commit (TDD). */
+    /** Creates a validated definition; see the class docs for the rules enforced. */
     public static ServiceDefinition define(
             String code, String name, Money minAmount, Money maxAmount, List<Field> inputFields) {
-        throw new UnsupportedOperationException("ServiceDefinition.define is not implemented yet");
+        validateAmounts(minAmount, maxAmount);
+        validateInputFields(inputFields);
+        return new ServiceDefinition(code, name, minAmount, maxAmount, List.copyOf(inputFields));
     }
 
-    /** Returns a copy with a new name. Skeleton until the TDD green commit. */
+    /** Returns a copy with a new name (name format is a web-layer validation concern). */
     public ServiceDefinition withName(String name) {
-        throw new UnsupportedOperationException("withName is not implemented yet");
+        return new ServiceDefinition(code, name, minAmount, maxAmount, inputFields);
     }
 
-    /** Returns a copy with new amount bounds. Skeleton until the TDD green commit. */
+    /** Returns a copy with new amount bounds, revalidated as a pair. */
     public ServiceDefinition withAmounts(Money minAmount, Money maxAmount) {
-        throw new UnsupportedOperationException("withAmounts is not implemented yet");
+        validateAmounts(minAmount, maxAmount);
+        return new ServiceDefinition(code, name, minAmount, maxAmount, inputFields);
     }
 
-    /** Returns a copy with replaced input fields. Skeleton until the TDD green commit. */
+    /** Returns a copy with replaced input fields, revalidated as a whole list. */
     public ServiceDefinition withInputFields(List<Field> inputFields) {
-        throw new UnsupportedOperationException("withInputFields is not implemented yet");
+        validateInputFields(inputFields);
+        return new ServiceDefinition(code, name, minAmount, maxAmount, List.copyOf(inputFields));
     }
 
     public String code() {
@@ -73,5 +84,65 @@ public final class ServiceDefinition {
 
     public List<Field> inputFields() {
         return inputFields;
+    }
+
+    private static void validateAmounts(Money minAmount, Money maxAmount) {
+        if (minAmount == null) {
+            throw invalid("minAmount must not be null");
+        }
+        if (!minAmount.isGreaterThan(Money.zero())) {
+            throw invalid("minAmount must be greater than 0.00");
+        }
+        if (maxAmount == null) {
+            throw invalid("maxAmount must not be null");
+        }
+        if (maxAmount.isLessThan(minAmount)) {
+            throw invalid("maxAmount must be greater than or equal to minAmount");
+        }
+    }
+
+    private static void validateInputFields(List<Field> inputFields) {
+        if (inputFields == null) {
+            throw invalid("inputFields must not be null");
+        }
+        Set<String> seenNames = new HashSet<>();
+        for (Field field : inputFields) {
+            validateField(field);
+            if (!seenNames.add(field.name())) {
+                throw invalid("duplicate input field name '" + field.name() + "'");
+            }
+        }
+    }
+
+    private static void validateField(Field field) {
+        if (field.name() == null || !FIELD_NAME.matcher(field.name()).matches()) {
+            throw invalid("invalid input field name '" + field.name() + "'");
+        }
+        if (field.label() == null || field.label().isBlank()) {
+            throw invalid("input field '" + field.name() + "' label must not be blank");
+        }
+        if (field.pattern() != null) {
+            if (field.pattern().length() > MAX_PATTERN_LENGTH) {
+                throw invalid(
+                        "input field '"
+                                + field.name()
+                                + "' pattern must be at most "
+                                + MAX_PATTERN_LENGTH
+                                + " characters");
+            }
+            try {
+                Pattern.compile(field.pattern());
+            } catch (java.util.regex.PatternSyntaxException e) {
+                throw invalid(
+                        "input field '"
+                                + field.name()
+                                + "' pattern does not compile: "
+                                + e.getDescription());
+            }
+        }
+    }
+
+    private static BusinessRuleException invalid(String message) {
+        return new BusinessRuleException("INVALID_SERVICE_DEFINITION", message);
     }
 }
