@@ -2,11 +2,12 @@ package com.paylink.payments.web;
 
 import com.paylink.payments.PaymentStatus;
 import com.paylink.payments.application.PaymentReadService.PaymentSummaryInfo;
+import com.paylink.payments.domain.RefundStatus;
 import com.paylink.shared.Money;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Summary DTO for {@code GET /api/v1/payments} and {@code GET /api/v1/payments/{ref}}. */
+/** Summary DTO for customer and support payment lists/details. */
 public record PaymentSummaryDto(
         UUID id,
         String reference,
@@ -15,10 +16,14 @@ public record PaymentSummaryDto(
         String serviceName,
         UUID customerId,
         String customerName,
+        UUID agentId,
         Money billAmount,
         Money fee,
         Money total,
+        Money agentCommission,
         PaymentStatus status,
+        RefundStatus refundStatus,
+        String failureReason,
         Instant createdAt,
         Instant updatedAt) {
 
@@ -31,10 +36,14 @@ public record PaymentSummaryDto(
                 info.serviceName(),
                 info.customerId(),
                 info.customerName(),
+                info.agentId(),
                 info.billAmount(),
                 info.fee(),
                 info.total(),
+                info.agentCommission(),
                 info.status(),
+                info.refundStatus(),
+                info.failureReason(),
                 info.createdAt(),
                 info.updatedAt());
     }
