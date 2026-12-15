@@ -27,6 +27,7 @@ import com.paylink.payments.PaymentFailed;
 import com.paylink.payments.PaymentRefunded;
 import com.paylink.payments.PaymentResult;
 import com.paylink.payments.PaymentService;
+import com.paylink.payments.PaymentStatus;
 import com.paylink.payments.PaymentView;
 import com.paylink.payments.domain.BillInquiry;
 import com.paylink.payments.domain.BillInquiryRepository;
@@ -36,6 +37,8 @@ import com.paylink.payments.domain.InputValidator;
 import com.paylink.payments.domain.Payment;
 import com.paylink.payments.domain.PaymentRepository;
 import com.paylink.payments.domain.PaymentRequestHasher;
+import com.paylink.payments.domain.RetryTask;
+import com.paylink.payments.domain.RetryTaskRepository;
 import com.paylink.shared.BusinessRuleException;
 import com.paylink.shared.ConflictException;
 import com.paylink.shared.Money;
@@ -48,6 +51,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -62,6 +67,7 @@ import org.springframework.transaction.support.TransactionOperations;
 @Service
 public class PaymentOrchestrator implements PaymentService {
 
+    private static final Logger log = LoggerFactory.getLogger(PaymentOrchestrator.class);
     private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 80;
 
     private final CatalogService catalogService;
@@ -73,6 +79,7 @@ public class PaymentOrchestrator implements PaymentService {
     private final BillInquiryRepository inquiryRepository;
     private final PaymentRepository paymentRepository;
     private final IdempotencyRepository idempotencyRepository;
+    private final RetryTaskRepository retryTaskRepository;
     private final PaymentsProperties properties;
     private final ApplicationEventPublisher eventPublisher;
     private final TransactionOperations transactionOperations;
@@ -88,6 +95,7 @@ public class PaymentOrchestrator implements PaymentService {
             BillInquiryRepository inquiryRepository,
             PaymentRepository paymentRepository,
             IdempotencyRepository idempotencyRepository,
+            RetryTaskRepository retryTaskRepository,
             PaymentsProperties properties,
             ApplicationEventPublisher eventPublisher,
             TransactionOperations transactionOperations,
@@ -101,6 +109,7 @@ public class PaymentOrchestrator implements PaymentService {
         this.inquiryRepository = inquiryRepository;
         this.paymentRepository = paymentRepository;
         this.idempotencyRepository = idempotencyRepository;
+        this.retryTaskRepository = retryTaskRepository;
         this.properties = properties;
         this.eventPublisher = eventPublisher;
         this.transactionOperations = transactionOperations;
@@ -344,7 +353,7 @@ public class PaymentOrchestrator implements PaymentService {
 
         Payment payment =
                 paymentRepository
-                        .findByReference(paymentRef)
+                        .findByReferenceForUpdate(paymentRef)
                         .orElseThrow(
                                 () ->
                                         new NotFoundException(
@@ -352,6 +361,11 @@ public class PaymentOrchestrator implements PaymentService {
                                                 "Payment not found: " + paymentRef));
 
         if (payment.isFinal()) {
+            log.info(
+                    "Ignored duplicate biller result {} for finalized payment {} (status={})",
+                    outcome,
+                    paymentRef,
+                    payment.status());
             return;
         }
         String effectiveBillerRef =
@@ -433,6 +447,7 @@ public class PaymentOrchestrator implements PaymentService {
                             payment.reference());
                 }
                 paymentRepository.save(payment);
+                retryTaskRepository.cancelPendingForPayment(payment.id(), occurredAt);
                 eventPublisher.publishEvent(
                         new PaymentCompleted(
                                 payment.reference(),
@@ -467,6 +482,7 @@ public class PaymentOrchestrator implements PaymentService {
                 walletService.release(payment.holdId());
                 payment.markRefunded("Hold released after biller refusal", occurredAt);
                 paymentRepository.save(payment);
+                retryTaskRepository.cancelPendingForPayment(payment.id(), occurredAt);
                 eventPublisher.publishEvent(
                         new PaymentRefunded(
                                 payment.reference(),
@@ -480,6 +496,12 @@ public class PaymentOrchestrator implements PaymentService {
                                 occurredAt));
             }
             case NO_ANSWER -> {
+                if (payment.status() == PaymentStatus.UNKNOWN) {
+                    log.info(
+                            "Payment {} remains UNKNOWN after NO_ANSWER; funds stay held",
+                            payment.reference());
+                    return;
+                }
                 String reason =
                         formatReason(
                                 response.errorCode(),
@@ -487,6 +509,13 @@ public class PaymentOrchestrator implements PaymentService {
                                 "No answer from biller within timeout");
                 payment.markUnknown(reason, occurredAt);
                 paymentRepository.save(payment);
+                retryTaskRepository.save(
+                        RetryTask.scheduleFirst(
+                                payment.id(),
+                                payment.reference(),
+                                payment.billerCode(),
+                                properties.retryDelays(),
+                                occurredAt));
             }
             case ACCEPTED_PENDING -> {
                 // Async biller (TopUpNet): keep SENT_TO_BILLER and hold until callback arrives.

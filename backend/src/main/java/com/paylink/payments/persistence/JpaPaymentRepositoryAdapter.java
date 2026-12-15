@@ -108,6 +108,11 @@ public class JpaPaymentRepositoryAdapter implements PaymentRepository {
     }
 
     @Override
+    public Optional<Payment> findByReferenceForUpdate(String reference) {
+        return paymentJpaRepository.findByReferenceForUpdate(reference).map(this::toDomain);
+    }
+
+    @Override
     public Money sumPaidOrInFlightSince(UUID customerId, Instant since) {
         BigDecimal sum =
                 paymentJpaRepository.sumBillAmountSince(customerId, since, DAILY_LIMIT_STATUSES);

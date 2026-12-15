@@ -15,6 +15,11 @@ public interface PaymentRepository {
 
     Optional<Payment> findByReference(String reference);
 
+    /** Loads a payment with a row lock (SELECT ... FOR UPDATE) for serialized settlement. */
+    default Optional<Payment> findByReferenceForUpdate(String reference) {
+        return findByReference(reference);
+    }
+
     Money sumPaidOrInFlightSince(UUID customerId, Instant since);
 
     int countRecentPaymentsSince(UUID customerId, Instant since);

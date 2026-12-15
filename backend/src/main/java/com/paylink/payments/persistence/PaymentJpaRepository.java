@@ -1,6 +1,7 @@
 package com.paylink.payments.persistence;
 
 import com.paylink.payments.PaymentStatus;
+import jakarta.persistence.LockModeType;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Collection;
@@ -9,6 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -16,6 +18,10 @@ import org.springframework.data.repository.query.Param;
 public interface PaymentJpaRepository extends JpaRepository<PaymentEntity, UUID> {
 
     Optional<PaymentEntity> findByReference(String reference);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM PaymentEntity p WHERE p.reference = :reference")
+    Optional<PaymentEntity> findByReferenceForUpdate(@Param("reference") String reference);
 
     List<PaymentEntity> findByCustomerIdOrderByCreatedAtDesc(UUID customerId, Pageable pageable);
 
