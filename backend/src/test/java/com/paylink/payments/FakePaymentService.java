@@ -5,7 +5,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -18,7 +17,6 @@ public class FakePaymentService implements PaymentService {
     public record RecordedBillerResult(String paymentRef, BillerOutcome outcome, String reason) {}
 
     private final Map<String, PaymentView> presets = new ConcurrentHashMap<>();
-    private final Set<String> appliedRefs = ConcurrentHashMap.newKeySet();
     private final List<RecordedBillerResult> recordedResults = new CopyOnWriteArrayList<>();
 
     public void preset(PaymentView view) {
@@ -39,9 +37,6 @@ public class FakePaymentService implements PaymentService {
     public void onBillerResult(
             String paymentRef, BillerOutcome outcome, String billerReference, String reason) {
         recordedResults.add(new RecordedBillerResult(paymentRef, outcome, reason));
-        if (!appliedRefs.add(paymentRef)) {
-            return;
-        }
         presets.computeIfPresent(
                 paymentRef,
                 (ref, existing) -> {
@@ -51,8 +46,8 @@ public class FakePaymentService implements PaymentService {
                     PaymentStatus nextStatus =
                             switch (outcome) {
                                 case CONFIRMED -> PaymentStatus.COMPLETED;
-                                case REFUSED -> PaymentStatus.FAILED;
-                                case ACCEPTED_PENDING -> PaymentStatus.SENT_TO_BILLER;
+                                case REFUSED -> PaymentStatus.REFUNDED;
+                                case ACCEPTED_PENDING -> existing.status();
                                 case NO_ANSWER -> PaymentStatus.UNKNOWN;
                             };
                     return new PaymentView(
@@ -82,7 +77,6 @@ public class FakePaymentService implements PaymentService {
 
     private static boolean isFinal(PaymentStatus status) {
         return status == PaymentStatus.COMPLETED
-                || status == PaymentStatus.FAILED
                 || status == PaymentStatus.REJECTED
                 || status == PaymentStatus.REFUNDED;
     }
