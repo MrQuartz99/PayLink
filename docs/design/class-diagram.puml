@@ -309,9 +309,41 @@ package catalog {
     INTERNET
   }
 
+  class ServiceDefinition <<domain, write model>> {
+    +code : String
+    +name : String
+    +minAmount : Money
+    +maxAmount : Money
+    +inputFields : List<Field>
+    +define(code, name, min, max, fields) : ServiceDefinition
+    +withAmounts(min, max) : ServiceDefinition
+    +withInputFields(fields) : ServiceDefinition
+  }
+
+  class CatalogAdminService <<application>> {
+    +listBillers(query, category, active, page, size) : Page<AdminBillerInfo>
+    +getBiller(id : UUID) : AdminBillerDetailInfo
+    +createBiller(code, name, category, reason) : AdminBillerDetailInfo
+    +updateBiller(id, name, category, active, reason) : AdminBillerDetailInfo
+    +createService(billerId, code, name, min, max, fields, reason) : AdminBillerDetailInfo
+    +updateService(billerId, serviceId, ...) : AdminBillerDetailInfo
+  }
+
+  class AdminCatalogController <<web>> {
+    +listBillers(...) : PageResponse<AdminBillerDto>
+    +getBiller(id : UUID) : AdminBillerDetailDto
+    +createBiller(request) : AdminBillerDetailDto
+    +updateBiller(id, request) : AdminBillerDetailDto
+    +createService(billerId, request) : AdminBillerDetailDto
+    +updateService(billerId, serviceId, request) : AdminBillerDetailDto
+  }
+
   Biller "1" *-- "1..*" BillerService
   BillerService "1" *-- "1..*" InputField
   Biller --> BillerCategory
+  CatalogAdminService ..> ServiceDefinition : builds to validate writes
+  CatalogAdminService ..> AdminActionPerformed : publishes exactly one per change
+  AdminCatalogController ..> CatalogAdminService
 }
 
 ' ===================== payments (State pattern) =====================
@@ -704,11 +736,10 @@ package reconciliation {
 ' ===================== audit =====================
 package audit {
   interface AuditService <<public API>> {
-    +record(entry : AuditLog) : void
+    +record(entry : AuditEntry) : void
   }
-  class AuditLog <<immutable>> {
-    +id : UUID
-    +actorId : UUID
+  class AuditEntry <<immutable>> {
+    +actor : String
     +actorRole : String
     +action : String
     +entityType : String
@@ -716,6 +747,47 @@ package audit {
     +reason : String
     +occurredAt : Instant
   }
+  class MoneyMoved <<event>> {
+    +walletId : UUID
+    +ledgerEntryId : UUID
+    +entryType : String
+    +amount : Money
+    +reference : String
+    +actor : String
+    +occurredAt : Instant
+  }
+  class AdminActionPerformed <<event>> {
+    +actor : String
+    +actorRole : String
+    +action : String
+    +entityType : String
+    +entityId : String
+    +reason : String
+    +occurredAt : Instant
+  }
+  class JdbcAuditService <<application>> {
+    +record(entry : AuditEntry) : void
+  }
+  class AuditWriter <<application, insert-only>> {
+    +write(entry : AuditEntry, amountOrNull : Money) : void
+  }
+  class AuditEventListener <<application>> {
+    +onMoneyMoved(event : MoneyMoved) : void
+    +onAdminActionPerformed(event : AdminActionPerformed) : void
+  }
+  class AuditQueryService <<application>> {
+    +search(entityType, entityId, actor, action, from, to, page, size) : Page<AuditLogInfo>
+  }
+  class AuditLogController <<web>> {
+    +listAuditLogs(...) : PageResponse<AuditLogDto>
+  }
+
+  JdbcAuditService ..|> AuditService
+  JdbcAuditService ..> AuditWriter : writes (amount null)
+  AuditEventListener ..> AuditWriter : writes (amount set for money)
+  AuditEventListener ..> MoneyMoved : listens (same transaction)
+  AuditEventListener ..> AdminActionPerformed : listens (same transaction)
+  AuditLogController ..> AuditQueryService
 }
 
 ' ===================== cross-module dependencies =====================
