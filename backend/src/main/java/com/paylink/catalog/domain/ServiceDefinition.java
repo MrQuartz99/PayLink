@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 /**
  * Domain rule object for biller service writes (plan F8): a service definition is only valid when
@@ -23,6 +24,7 @@ public final class ServiceDefinition {
     /** One input field of a service definition, as sent by an admin. */
     public record Field(String name, String label, String pattern, boolean required) {}
 
+    private static final String ERROR_CODE = "INVALID_SERVICE_DEFINITION";
     private static final Pattern FIELD_NAME = Pattern.compile("^[a-z][a-z0-9_]{1,39}$");
     private static final int MAX_PATTERN_LENGTH = 200;
 
@@ -121,28 +123,34 @@ public final class ServiceDefinition {
         if (field.label() == null || field.label().isBlank()) {
             throw invalid("input field '" + field.name() + "' label must not be blank");
         }
-        if (field.pattern() != null) {
-            if (field.pattern().length() > MAX_PATTERN_LENGTH) {
-                throw invalid(
-                        "input field '"
-                                + field.name()
-                                + "' pattern must be at most "
-                                + MAX_PATTERN_LENGTH
-                                + " characters");
-            }
-            try {
-                Pattern.compile(field.pattern());
-            } catch (java.util.regex.PatternSyntaxException e) {
-                throw invalid(
-                        "input field '"
-                                + field.name()
-                                + "' pattern does not compile: "
-                                + e.getDescription());
-            }
+        validatePattern(field);
+    }
+
+    private static void validatePattern(Field field) {
+        String pattern = field.pattern();
+        if (pattern == null) {
+            return;
+        }
+        if (pattern.length() > MAX_PATTERN_LENGTH) {
+            throw invalid(
+                    "input field '"
+                            + field.name()
+                            + "' pattern must be at most "
+                            + MAX_PATTERN_LENGTH
+                            + " characters");
+        }
+        try {
+            Pattern.compile(pattern);
+        } catch (PatternSyntaxException e) {
+            throw invalid(
+                    "input field '"
+                            + field.name()
+                            + "' pattern does not compile: "
+                            + e.getDescription());
         }
     }
 
     private static BusinessRuleException invalid(String message) {
-        return new BusinessRuleException("INVALID_SERVICE_DEFINITION", message);
+        return new BusinessRuleException(ERROR_CODE, message);
     }
 }
