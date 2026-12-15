@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Instant;
 import org.junit.jupiter.api.Test;
 
-// TODO(Member A): extend AuditServiceContract
 class FakeAuditServiceTest {
 
     @Test
