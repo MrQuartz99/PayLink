@@ -446,6 +446,20 @@ public class PaymentOrchestrator implements PaymentService {
                             LedgerEntryType.FEE_INCOME,
                             payment.reference());
                 }
+                if (payment.agentId() != null
+                        && !payment.commissionPaid()
+                        && payment.fee().isGreaterThan(Money.zero())) {
+                    Money commission = feeService.commissionFor(payment.fee());
+                    if (commission.isGreaterThan(Money.zero())
+                            && payment.recordAgentCommission(commission)) {
+                        UUID agentWalletId = walletService.walletIdOf(payment.agentId());
+                        walletService.credit(
+                                agentWalletId,
+                                commission,
+                                LedgerEntryType.COMMISSION,
+                                payment.reference());
+                    }
+                }
                 paymentRepository.save(payment);
                 retryTaskRepository.cancelPendingForPayment(payment.id(), occurredAt);
                 eventPublisher.publishEvent(

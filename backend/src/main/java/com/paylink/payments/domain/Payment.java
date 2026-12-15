@@ -218,6 +218,31 @@ public final class Payment {
         return state().isFinal();
     }
 
+    /**
+     * Records agent commission once for a {@link PaymentStatus#COMPLETED} agent payment (FR-17).
+     * Returns {@code true} if newly recorded, or {@code false} if already paid (idempotent guard).
+     */
+    public boolean recordAgentCommission(Money commission) {
+        Objects.requireNonNull(commission, "commission must not be null");
+        if (this.status != PaymentStatus.COMPLETED) {
+            throw new IllegalStateException(
+                    "Agent commission may only be recorded for COMPLETED payments, was: "
+                            + this.status);
+        }
+        if (this.agentId == null) {
+            throw new IllegalStateException("Cannot record agent commission without an agentId");
+        }
+        if (commission.isNegative()) {
+            throw new IllegalArgumentException("commission must not be negative: " + commission);
+        }
+        if (this.commissionPaid) {
+            return false;
+        }
+        this.agentCommission = commission;
+        this.commissionPaid = true;
+        return true;
+    }
+
     void applyFundsHeld(UUID holdId, Instant at) {
         this.holdId = Objects.requireNonNull(holdId, "holdId must not be null");
         recordTransition(PaymentStatus.FUNDS_HELD, "Funds held in wallet", at);

@@ -140,6 +140,35 @@ public class JpaPaymentRepositoryAdapter implements PaymentRepository {
         return paymentJpaRepository.countByCustomerId(customerId);
     }
 
+    @Override
+    public List<Payment> search(
+            String referenceQuery, PaymentStatus status, String billerCode, int page, int size) {
+        String normalizedRef = normalizeBlank(referenceQuery);
+        String normalizedBiller = normalizeBlank(billerCode);
+        return paymentJpaRepository
+                .search(normalizedRef, status, normalizedBiller, PageRequest.of(page, size))
+                .stream()
+                .map(this::toDomain)
+                .toList();
+    }
+
+    @Override
+    public long countSearch(String referenceQuery, PaymentStatus status, String billerCode) {
+        return paymentJpaRepository.countSearch(
+                normalizeBlank(referenceQuery), status, normalizeBlank(billerCode));
+    }
+
+    @Override
+    public List<Payment> findCreatedBetween(Instant startInclusive, Instant endExclusive) {
+        return paymentJpaRepository.findCreatedBetween(startInclusive, endExclusive).stream()
+                .map(this::toDomain)
+                .toList();
+    }
+
+    private static String normalizeBlank(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
     private Payment toDomain(PaymentEntity entity) {
         List<PaymentEvent> events =
                 eventJpaRepository.findByPaymentIdOrderByOccurredAtAsc(entity.getId()).stream()

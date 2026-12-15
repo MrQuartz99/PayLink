@@ -27,4 +27,22 @@ public interface PaymentRepository {
     List<Payment> findByCustomerId(UUID customerId, int page, int size);
 
     long countByCustomerId(UUID customerId);
+
+    default List<Payment> search(
+            String referenceQuery,
+            com.paylink.payments.PaymentStatus status,
+            String billerCode,
+            int page,
+            int size) {
+        return List.of();
+    }
+
+    default long countSearch(
+            String referenceQuery, com.paylink.payments.PaymentStatus status, String billerCode) {
+        return 0;
+    }
+
+    default List<Payment> findCreatedBetween(Instant startInclusive, Instant endExclusive) {
+        return List.of();
+    }
 }

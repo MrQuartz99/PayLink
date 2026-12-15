@@ -52,4 +52,44 @@ public interface PaymentJpaRepository extends JpaRepository<PaymentEntity, UUID>
             @Param("customerId") UUID customerId,
             @Param("since") Instant since,
             @Param("excludedStatus") PaymentStatus excludedStatus);
+
+    @Query(
+            """
+            SELECT p
+            FROM PaymentEntity p
+            WHERE (:reference IS NULL OR LOWER(p.reference) LIKE LOWER(CONCAT('%', :reference, '%')))
+              AND (:status IS NULL OR p.status = :status)
+              AND (:billerCode IS NULL OR UPPER(p.billerCode) = UPPER(:billerCode))
+            ORDER BY p.createdAt DESC
+            """)
+    List<PaymentEntity> search(
+            @Param("reference") String reference,
+            @Param("status") PaymentStatus status,
+            @Param("billerCode") String billerCode,
+            Pageable pageable);
+
+    @Query(
+            """
+            SELECT COUNT(p)
+            FROM PaymentEntity p
+            WHERE (:reference IS NULL OR LOWER(p.reference) LIKE LOWER(CONCAT('%', :reference, '%')))
+              AND (:status IS NULL OR p.status = :status)
+              AND (:billerCode IS NULL OR UPPER(p.billerCode) = UPPER(:billerCode))
+            """)
+    long countSearch(
+            @Param("reference") String reference,
+            @Param("status") PaymentStatus status,
+            @Param("billerCode") String billerCode);
+
+    @Query(
+            """
+            SELECT p
+            FROM PaymentEntity p
+            WHERE p.createdAt >= :startInclusive
+              AND p.createdAt < :endExclusive
+            ORDER BY p.createdAt ASC
+            """)
+    List<PaymentEntity> findCreatedBetween(
+            @Param("startInclusive") Instant startInclusive,
+            @Param("endExclusive") Instant endExclusive);
 }
