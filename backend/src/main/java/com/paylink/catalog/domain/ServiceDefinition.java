@@ -10,10 +10,11 @@ import java.util.regex.PatternSyntaxException;
 
 /**
  * Domain rule object for biller service writes (plan F8): a service definition is only valid when
- * {@code minAmount > 0}, {@code maxAmount >= minAmount}, input field names are unique and
- * well-formed, and every field pattern compiles. Violations throw {@code BusinessRuleException}
- * with code {@code INVALID_SERVICE_DEFINITION} naming the offending field (HTTP 422; the web
- * layer's bean validation catches plain formats first as 400).
+ * the service name is 2 to 80 characters after trimming, {@code minAmount > 0}, {@code maxAmount >=
+ * minAmount}, input field names are unique and well-formed, and every field pattern compiles.
+ * Violations throw {@code BusinessRuleException} with code {@code INVALID_SERVICE_DEFINITION}
+ * naming the offending field (HTTP 422; the web layer's bean validation catches plain formats first
+ * as 400).
  *
  * <p>This is the write model only. The existing {@link BillerService} stays the read model behind
  * {@code CatalogService.activeBillers()}/{@code getService}; {@code CatalogAdminService} builds a
@@ -26,6 +27,8 @@ public final class ServiceDefinition {
 
     private static final String ERROR_CODE = "INVALID_SERVICE_DEFINITION";
     private static final Pattern FIELD_NAME = Pattern.compile("^[a-z][a-z0-9_]{1,39}$");
+    private static final int MIN_NAME_LENGTH = 2;
+    private static final int MAX_NAME_LENGTH = 80;
     private static final int MAX_PATTERN_LENGTH = 200;
 
     private final String code;
@@ -46,13 +49,15 @@ public final class ServiceDefinition {
     /** Creates a validated definition; see the class docs for the rules enforced. */
     public static ServiceDefinition define(
             String code, String name, Money minAmount, Money maxAmount, List<Field> inputFields) {
+        validateName(name);
         validateAmounts(minAmount, maxAmount);
         validateInputFields(inputFields);
         return new ServiceDefinition(code, name, minAmount, maxAmount, List.copyOf(inputFields));
     }
 
-    /** Returns a copy with a new name (name format is a web-layer validation concern). */
+    /** Returns a copy with a new name, revalidated after trimming. */
     public ServiceDefinition withName(String name) {
+        validateName(name);
         return new ServiceDefinition(code, name, minAmount, maxAmount, inputFields);
     }
 
@@ -86,6 +91,24 @@ public final class ServiceDefinition {
 
     public List<Field> inputFields() {
         return inputFields;
+    }
+
+    /**
+     * The web layer's {@code @Size} counts the raw string, so a name of spaces (or one letter
+     * padded with spaces) would pass it and trim to blank/short; the trimmed length is what counts,
+     * here as the backstop behind bean validation.
+     */
+    private static void validateName(String name) {
+        if (name == null
+                || name.trim().length() < MIN_NAME_LENGTH
+                || name.trim().length() > MAX_NAME_LENGTH) {
+            throw invalid(
+                    "name must be "
+                            + MIN_NAME_LENGTH
+                            + " to "
+                            + MAX_NAME_LENGTH
+                            + " characters after trimming");
+        }
     }
 
     private static void validateAmounts(Money minAmount, Money maxAmount) {

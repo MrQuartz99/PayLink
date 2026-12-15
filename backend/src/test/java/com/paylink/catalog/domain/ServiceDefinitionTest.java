@@ -220,4 +220,47 @@ class ServiceDefinitionTest {
         assertThat(renamed.code()).isEqualTo("ELECTRICITY_BILL");
         assertThat(definition.name()).isEqualTo("Electricity Bill");
     }
+
+    @Test
+    void blankOrTooShortAfterTrimmingNamesAreRejected() {
+        // "@Size(min = 2)" on the raw string passes all of these; the trimmed length is what
+        // must count, so a spaces-only name cannot be saved as "".
+        assertInvalid(
+                () ->
+                        ServiceDefinition.define(
+                                "ELECTRICITY_BILL",
+                                "  ",
+                                Money.of("5.00"),
+                                Money.of("10000.00"),
+                                List.of(meterField())),
+                "name");
+        assertInvalid(
+                () ->
+                        ServiceDefinition.define(
+                                "ELECTRICITY_BILL",
+                                " a ",
+                                Money.of("5.00"),
+                                Money.of("10000.00"),
+                                List.of(meterField())),
+                "name");
+        assertInvalid(
+                () ->
+                        ServiceDefinition.define(
+                                "ELECTRICITY_BILL",
+                                "",
+                                Money.of("5.00"),
+                                Money.of("10000.00"),
+                                List.of(meterField())),
+                "name");
+
+        ServiceDefinition definition =
+                ServiceDefinition.define(
+                        "ELECTRICITY_BILL",
+                        "Electricity Bill",
+                        Money.of("5.00"),
+                        Money.of("10000.00"),
+                        List.of(meterField()));
+        assertInvalid(() -> definition.withName("  "), "name");
+        assertInvalid(() -> definition.withName(" x"), "name");
+    }
 }
