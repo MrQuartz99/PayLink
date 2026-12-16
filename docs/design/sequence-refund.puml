@@ -1,10 +1,10 @@
 @startuml sequence-refund
-' PayLink - Sequence Diagram: Refund (Issue #8)
-' Refund of a COMPLETED payment is a separate RefundRequest per ADR-0001.
-' Support approval operations are marked as proposed because they are missing
-' from the current PaymentService interface / class diagram.
+' PayLink - Sequence Diagram: Completed-Payment Refund (Issue #8, synced in Issue #40)
+' Matches com.paylink.payments.web.PaymentController, SupportPaymentController,
+' com.paylink.payments.application.RefundService, and com.paylink.payments.domain.RefundRequest.
+' Per ADR-0001 decision 4, COMPLETED is final: FR-27 refunds use a separate RefundRequest.
 
-title PayLink - Sequence Diagram: Refund
+title PayLink - Sequence Diagram: Refund Request & Support Approval (FR-27)
 
 autonumber
 hide footbox
@@ -12,82 +12,93 @@ skinparam shadowing false
 skinparam sequenceMessageAlign center
 
 actor Customer
-actor "Support Employee\n(StaffUser, role = SUPPORT)" as Support
-participant "PaymentService\n<<public API>>" as PaymentService
-participant "PaymentOrchestrator\n<<application>>" as Orchestrator
-participant "Payment" as Payment
-participant "RefundRequest" as RefundRequest
+actor "Support / Admin\n(ROLE_SUPPORT or ROLE_ADMIN)" as Support
+participant "PaymentController" as CustomerApi
+participant "SupportPaymentController" as SupportApi
+participant "RefundService\n<<application>>" as RefundService
+participant "PaymentRepository" as PaymentRepo
+participant "RefundRequestRepository" as RefundRepo
+participant "RefundRequest\n<<domain>>" as RefundRequest
 participant "WalletService" as WalletService
-participant "PaymentRefunded\n<<event>>" as PaymentRefunded
-participant "AuditService" as AuditService
+participant "ApplicationEventPublisher\n<<Spring Events>>" as Events
 
-== Customer requests a refund ==
-Customer -> PaymentService: requestRefund(paymentReference)
-PaymentService -> Orchestrator: requestRefund(paymentReference)
-Orchestrator -> Orchestrator: findByReference(paymentReference)
-Orchestrator --> PaymentService: Lookup result (Payment or not found)
+== 1. Customer submits refund request ==
+Customer -> CustomerApi: POST /api/v1/payments/{ref}/refunds\n{ reason }
+CustomerApi -> RefundService: requestRefund(customerId, paymentRef, reason)
+RefundService -> PaymentRepo: findByReference(paymentRef)\n[verify payment.customerId == customerId]
 
-alt Payment does not exist
-    PaymentService --> Customer: Not found
+alt Payment not found or owned by another customer
+    RefundService --> CustomerApi: NotFoundException(PAYMENT_NOT_FOUND)
+    CustomerApi --> Customer: 404 Not Found
+else RefundRequest already exists (uq_refund_request_payment_id)
+    RefundService -> RefundRepo: findByPaymentId(payment.id)
+    RefundService --> CustomerApi: ConflictException(REFUND_REQUEST_EXISTS)
+    CustomerApi --> Customer: 409 Conflict
 else Payment status is not COMPLETED
-    Orchestrator --> PaymentService: Refund not allowed
-    PaymentService --> Customer: Reject request; payment is not COMPLETED
+    RefundService -> RefundRequest: createForCompletedPayment(payment, customerId, reason, now)
+    RefundRequest --> RefundService: BusinessRuleException(PAYMENT_NOT_REFUNDABLE)
+    RefundService --> CustomerApi: 422 Unprocessable Entity
 else Payment status is COMPLETED
-    Orchestrator -> RefundRequest: Create RefundRequest(status = PENDING, paymentId, requestedAt)
-    RefundRequest --> Orchestrator: refundRequestId
-    Orchestrator --> PaymentService: RefundRequest(PENDING)
-    PaymentService --> Customer: Refund request submitted for support review
+    RefundService -> RefundRequest: createForCompletedPayment(payment, customerId, reason, now)\n[status = PENDING]
+    RefundService -> RefundRepo: save(request)
+    RefundService --> CustomerApi: RefundRequest(PENDING)
+    CustomerApi --> Customer: 201 Created (RefundRequestDto)
+end
 
-    == Support reviews the pending request ==
-    note over Support,PaymentService
-        The sequence assumes the pending request is available in the support work queue;
-        the current class diagram does not model a pending-request lookup operation.
-    end note
-    note over Support,PaymentService
-        The current class diagram defines StaffUser and RefundRequest,
-        but PaymentService has no approveRefund / declineRefund operation,
-        and RefundRequest has no review operation.
+== 2. Support inspects payment and reviews pending refund ==
+Support -> SupportApi: GET /api/v1/support/payments/{ref}
+SupportApi --> Support: 200 OK (PaymentSummary, chronological PaymentEvents, RefundRequest)
 
-        The calls below are proposed API operations. Agree them with
-        Architecture and update class-diagram.puml before implementation.
-    end note
+alt Support approves the refund
+    Support -> SupportApi: POST /api/v1/support/payments/{ref}/refunds/approve\n{ reason }
+    SupportApi -> RefundService: approveRefund(ref, username, reviewerId, role, reason)
+    RefundService -> PaymentRepo: findByReference(ref)
+    RefundService -> RefundRepo: findByPaymentIdForUpdate(payment.id)\n[SELECT ... FOR UPDATE prevents concurrent double-credit]
+    RefundService -> RefundRequest: approve(reviewerId, reason, now)
 
-    alt Support approves the request
-        Support -> PaymentService: approveRefund(refundRequestId, staffUserId)\n<<PROPOSED - missing from current interface>>
-        PaymentService -> Orchestrator: approveRefund(refundRequestId, staffUserId)\n<<PROPOSED>>
-        Orchestrator -> RefundRequest: Set status = APPROVED\nSet reviewedBy = staffUserId
-        Orchestrator -> WalletService: credit(customerWalletId, Payment.total, REFUND, refundRequestId)
-        WalletService --> Orchestrator: Refund ledger entry created
-        WalletService ->> AuditService: Publish audit event for REFUND ledger entry
-        Orchestrator ->> PaymentRefunded: Publish PaymentRefunded event
-        Orchestrator --> PaymentService: Refund approved
-        PaymentService --> Support: Approval confirmed
-        PaymentService --> Customer: Refund credited to wallet
-    else Support declines the request
-        Support -> PaymentService: declineRefund(refundRequestId, staffUserId, reason)\n<<PROPOSED - missing from current interface>>
-        PaymentService -> Orchestrator: declineRefund(refundRequestId, staffUserId, reason)\n<<PROPOSED>>
-        Orchestrator -> RefundRequest: Set status = DECLINED\nSet reviewedBy = staffUserId
-        Orchestrator ->> AuditService: Publish audit event for support decision
-        Orchestrator --> PaymentService: Refund declined
-        PaymentService --> Support: Decline recorded
-        PaymentService --> Customer: Refund request declined with reason
+    alt Already DECLINED
+        RefundRequest --> RefundService: ConflictException(REFUND_ALREADY_DECIDED)
+        RefundService --> SupportApi: 409 Conflict
+    else Already APPROVED (idempotent retry)
+        RefundRequest --> RefundService: false (no-op)
+        RefundService --> SupportApi: RefundRequest(APPROVED)
+        SupportApi --> Support: 200 OK (no second credit or audit row)
+    else Newly transitioned PENDING -> APPROVED
+        RefundRequest --> RefundService: true
+        RefundService -> RefundRepo: save(request)
+        RefundService -> WalletService: credit(payment.payerWalletId, payment.total, REFUND, payment.reference)\n[appends REFUND ledger entry + emits MoneyMoved(REFUND)]
+        RefundService ->> Events: publishEvent(AdminActionPerformed("REFUND_APPROVED", ...))
+        RefundService --> SupportApi: RefundRequest(APPROVED)
+        SupportApi --> Support: 200 OK (RefundRequestDto)
+    end
+
+else Support declines the refund
+    Support -> SupportApi: POST /api/v1/support/payments/{ref}/refunds/decline\n{ reason }
+    SupportApi -> RefundService: declineRefund(ref, username, reviewerId, role, reason)
+    RefundService -> PaymentRepo: findByReference(ref)
+    RefundService -> RefundRepo: findByPaymentIdForUpdate(payment.id)
+    RefundService -> RefundRequest: decline(reviewerId, reason, now)
+
+    alt Already APPROVED
+        RefundRequest --> RefundService: ConflictException(REFUND_ALREADY_DECIDED)
+        RefundService --> SupportApi: 409 Conflict
+    else Already DECLINED (idempotent retry)
+        RefundRequest --> RefundService: false (no-op)
+        RefundService --> SupportApi: RefundRequest(DECLINED)
+        SupportApi --> Support: 200 OK
+    else Newly transitioned PENDING -> DECLINED
+        RefundRequest --> RefundService: true
+        RefundService -> RefundRepo: save(request)
+        RefundService ->> Events: publishEvent(AdminActionPerformed("REFUND_DECLINED", ...))
+        RefundService --> SupportApi: RefundRequest(DECLINED)
+        SupportApi --> Support: 200 OK (no wallet credit)
     end
 end
 
-note over Payment,RefundRequest
-    The original Payment remains COMPLETED.
-    The refund is represented by the separate RefundRequest
-    and a new REFUND ledger entry; do not call Payment.refund()
-    for a completed payment.
-end note
-
-note right of RefundRequest
-    Current attributes in class diagram:
-    id, paymentId, status, reviewedBy, requestedAt.
-
-    The current FR-27 / ADR-0001 do not define partial refunds
-    or a separate requested amount. This diagram assumes a full
-    refund of Payment.total; confirm this rule with the team.
+note over RefundRequest,WalletService
+    Original Payment stays COMPLETED (never transitioned to REFUNDED).
+    WalletService credits payment.payerWalletId (customer or agent) for full payment.total.
+    Both MoneyMoved(REFUND) and AdminActionPerformed are recorded in audit.audit_log.
 end note
 
 @enduml
