@@ -1,8 +1,8 @@
 # PayLink local stack.
-# Phase 2: PostgreSQL, four mock billers and the Spring Boot backend.
+# Phase 2: PostgreSQL, RabbitMQ, four mock billers and the Spring Boot backend.
 #
-#   docker compose up -d --build      # build and start the database and backend
-#   docker compose up -d postgres mock-billers  # start local dependencies for IDE development
+#   docker compose up -d --build      # build and start the database, broker and backend
+#   docker compose up -d postgres rabbitmq mock-billers  # start local dependencies for IDE development
 #   docker compose down               # stop (data is kept in the volume)
 #   docker compose down -v            # stop and wipe the database
 
@@ -24,6 +24,23 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    container_name: paylink-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-paylink}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-paylink}
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD-SHELL", "rabbitmq-diagnostics -q ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
 
   mock-billers:
     build:
@@ -49,12 +66,19 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
       mock-billers:
         condition: service_healthy
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-paylink}
       DB_USER: ${POSTGRES_USER:-paylink}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-paylink}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: ${RABBITMQ_USER:-paylink}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-paylink}
+      NOTIFICATIONS_BROKER_ENABLED: "true"
       PAYLINK_DEMO_PASSWORD: ${PAYLINK_DEMO_PASSWORD:-demo}
       ELECTROCO_BILLER_URL: http://mock-billers:9090/electroco
       AQUACO_BILLER_URL: http://mock-billers:9090/aquaco
@@ -73,3 +97,4 @@ services:
 
 volumes:
   pgdata:
+  rabbitmqdata:

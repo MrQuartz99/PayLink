@@ -16,6 +16,13 @@ spring:
   flyway:
     locations: classpath:db/migration
 
+  amqp:
+    rabbitmq:
+      host: ${RABBITMQ_HOST:localhost}
+      port: ${RABBITMQ_PORT:5672}
+      username: ${RABBITMQ_USER:paylink}
+      password: ${RABBITMQ_PASSWORD:paylink}
+
   mvc:
     problemdetails:
       enabled: true
@@ -104,6 +111,15 @@ paylink:
     velocity-block: PT10M
   notifications:
     max-attempts: 3
+    outbox-poll-interval: PT2S
+    outbox-batch-size: 20
+    broker:
+      # Disabled by default so local unit/slice tests and IDE runs do not need RabbitMQ.
+      # docker-compose sets NOTIFICATIONS_BROKER_ENABLED=true.
+      enabled: ${NOTIFICATIONS_BROKER_ENABLED:false}
+      exchange: paylink.notifications.exchange
+      queue: paylink.notifications.queue
+      routing-key: notification.requested
   reconciliation:
     cron: "0 0 2 * * *"  # TODO(D): proposed default, owner to confirm
 
@@ -116,6 +132,9 @@ management:
     health:
       probes:
         enabled: true
+  health:
+    amqprabbit:
+      enabled: ${NOTIFICATIONS_BROKER_ENABLED:false}
 
 # All configured billers use the same defaults. A new biller is picked up from
 # paylink.integration.billers without adding another Resilience4j instance block.
