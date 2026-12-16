@@ -1,258 +1,133 @@
 package com.paylink.payments;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.paylink.accounts.CustomerProfile;
-import com.paylink.accounts.FakeCustomerService;
-import com.paylink.accounts.FakeWalletService;
-import com.paylink.accounts.LedgerEntryType;
-import com.paylink.accounts.VerificationLevel;
-import com.paylink.catalog.FakeCatalogService;
-import com.paylink.fees.FakeFeeService;
-import com.paylink.fraud.FakeFraudCheckService;
-import com.paylink.integration.FakeBillerGatewayFactory;
-import com.paylink.payments.application.PaymentOrchestrator;
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import com.paylink.TestcontainersConfiguration;
+import com.paylink.accounts.WalletBalance;
+import com.paylink.accounts.WalletService;
 import com.paylink.payments.application.PaymentsProperties;
 import com.paylink.payments.application.RetryTaskWorker;
-import com.paylink.payments.domain.BillInquiry;
-import com.paylink.payments.domain.BillInquiryRepository;
-import com.paylink.payments.domain.IdempotencyRecord;
-import com.paylink.payments.domain.IdempotencyRepository;
 import com.paylink.payments.domain.Payment;
 import com.paylink.payments.domain.PaymentEvent;
 import com.paylink.payments.domain.PaymentRepository;
-import com.paylink.payments.domain.RetryTask;
-import com.paylink.payments.domain.RetryTaskRepository;
-import com.paylink.payments.domain.RetryTaskStatus;
 import com.paylink.shared.Money;
-import java.time.Clock;
-import java.time.Duration;
-import java.time.Instant;
-import java.time.ZoneOffset;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ThreadLocalRandom;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
- * Hard Case 3 (Brief section 2.7 / FR-12): When AquaCo refuses a payment, the payment moves to
- * FAILED and then REFUNDED, the full held amount is released back to the customer's available
- * balance, no fee income is credited, the refusal reason is preserved, and PaymentFailed +
- * PaymentRefunded events are published.
+ * Hard Case 3 (Brief section 2.7 / FR-12) on real PostgreSQL 18 and real provider modules: when
+ * AquaCo refuses a payment over SOAP 1.1 (immediately, on retry after UNKNOWN, or under parallel
+ * load), the payment transitions through FAILED to REFUNDED, the full held amount is released back
+ * to the customer's available balance, no fee income is credited, the refusal reason is preserved,
+ * and {@link PaymentFailed} + {@link PaymentRefunded} events are published.
  */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+@RecordApplicationEvents
 class HardCase3_BillerRefusalTest {
 
-    private static final Instant NOW = Instant.parse("2026-12-15T10:00:00Z");
     private static final UUID AQUACO_SERVICE_ID =
             UUID.fromString("22222222-0000-4000-8000-000000000002");
+    private static final WireMockServer AQUACO_SERVER = startWireMock();
 
-    private FakeWalletService walletService;
-    private FakeBillerGatewayFactory gatewayFactory;
-    private Map<String, Payment> paymentsByRef;
-    private List<Object> publishedEvents;
-    private MutableClock clock;
+    private static WireMockServer startWireMock() {
+        WireMockServer server =
+                new WireMockServer(WireMockConfiguration.wireMockConfig().dynamicPort());
+        server.start();
+        return server;
+    }
 
-    private UUID customerId;
-    private UUID customerWalletId;
-    private UUID feeWalletId;
+    @AfterAll
+    static void stopWireMock() {
+        AQUACO_SERVER.stop();
+    }
 
-    private PaymentOrchestrator orchestrator;
-    private RetryTaskWorker retryWorker;
+    @DynamicPropertySource
+    static void overrideBillerUrl(DynamicPropertyRegistry registry) {
+        registry.add("paylink.integration.billers.aquaco.base-url", AQUACO_SERVER::baseUrl);
+        registry.add("paylink.payments.retry-delays", () -> "PT0S,PT5M,PT15M");
+        registry.add("paylink.payments.retry-poll-interval", () -> "PT1H");
+    }
+
+    @Autowired private PaymentService paymentService;
+    @Autowired private WalletService walletService;
+    @Autowired private PaymentRepository paymentRepository;
+    @Autowired private PaymentsProperties paymentsProperties;
+    @Autowired private RetryTaskWorker retryTaskWorker;
+    @Autowired private MockMvc mockMvc;
+    @Autowired private ObjectMapper objectMapper;
+    @Autowired private CircuitBreakerRegistry circuitBreakerRegistry;
+    @Autowired private ApplicationEvents applicationEvents;
 
     @BeforeEach
-    void setUp() {
-        FakeCatalogService catalogService = new FakeCatalogService();
-        FakeCustomerService customerService = new FakeCustomerService();
-        walletService = new FakeWalletService();
-        FakeFeeService feeService = new FakeFeeService();
-        FakeFraudCheckService fraudCheckService = new FakeFraudCheckService();
-        gatewayFactory = new FakeBillerGatewayFactory();
-        paymentsByRef = new ConcurrentHashMap<>();
-        publishedEvents = new ArrayList<>();
-        clock = new MutableClock(NOW);
-
-        customerId = UUID.randomUUID();
-        customerWalletId = walletService.openWallet(customerId, Money.of("1000.00"));
-        feeWalletId = walletService.openWallet(UUID.randomUUID(), Money.zero());
-        customerService.add(
-                new CustomerProfile(
-                        customerId,
-                        "Nadia Hassan",
-                        "01012345678",
-                        VerificationLevel.BASIC,
-                        null,
-                        customerWalletId));
-
-        PaymentsProperties properties =
-                new PaymentsProperties(
-                        Duration.ofMinutes(15),
-                        List.of(
-                                Duration.ofMinutes(1),
-                                Duration.ofMinutes(5),
-                                Duration.ofMinutes(15)),
-                        feeWalletId,
-                        100);
-
-        Map<UUID, BillInquiry> inquiries = new ConcurrentHashMap<>();
-        Map<UUID, Payment> paymentsById = new ConcurrentHashMap<>();
-        Map<String, IdempotencyRecord> idempotencies = new ConcurrentHashMap<>();
-        Map<UUID, RetryTask> retryTasks = new ConcurrentHashMap<>();
-
-        BillInquiryRepository inquiryRepo =
-                new BillInquiryRepository() {
-                    @Override
-                    public void save(BillInquiry inquiry) {
-                        inquiries.put(inquiry.id(), inquiry);
-                    }
-
-                    @Override
-                    public Optional<BillInquiry> findById(UUID id) {
-                        return Optional.ofNullable(inquiries.get(id));
-                    }
-                };
-
-        PaymentRepository paymentRepo =
-                new PaymentRepository() {
-                    @Override
-                    public void save(Payment payment) {
-                        paymentsById.put(payment.id(), payment);
-                        paymentsByRef.put(payment.reference(), payment);
-                        payment.clearUncommittedEvents();
-                    }
-
-                    @Override
-                    public Optional<Payment> findById(UUID id) {
-                        return Optional.ofNullable(paymentsById.get(id));
-                    }
-
-                    @Override
-                    public Optional<Payment> findByReference(String reference) {
-                        return Optional.ofNullable(paymentsByRef.get(reference));
-                    }
-
-                    @Override
-                    public Money sumPaidOrInFlightSince(UUID cid, Instant since) {
-                        return Money.zero();
-                    }
-
-                    @Override
-                    public int countRecentPaymentsSince(UUID cid, Instant since) {
-                        return 0;
-                    }
-
-                    @Override
-                    public List<Payment> findByCustomerId(UUID cid, int page, int size) {
-                        return List.of();
-                    }
-
-                    @Override
-                    public long countByCustomerId(UUID cid) {
-                        return 0;
-                    }
-                };
-
-        IdempotencyRepository idempotencyRepo =
-                new IdempotencyRepository() {
-                    @Override
-                    public Optional<IdempotencyRecord> findByKey(String key) {
-                        return Optional.ofNullable(idempotencies.get(key));
-                    }
-
-                    @Override
-                    public void save(IdempotencyRecord record) {
-                        idempotencies.put(record.idempotencyKey(), record);
-                    }
-                };
-
-        RetryTaskRepository retryRepo =
-                new RetryTaskRepository() {
-                    @Override
-                    public void save(RetryTask task) {
-                        retryTasks.put(task.id(), task);
-                    }
-
-                    @Override
-                    public List<RetryTask> findDuePending(Instant now) {
-                        return retryTasks.values().stream()
-                                .filter(t -> t.isDue(now))
-                                .sorted(Comparator.comparing(RetryTask::runAt))
-                                .toList();
-                    }
-
-                    @Override
-                    public List<RetryTask> findByPaymentId(UUID paymentId) {
-                        return retryTasks.values().stream()
-                                .filter(t -> t.paymentId().equals(paymentId))
-                                .toList();
-                    }
-
-                    @Override
-                    public void cancelPendingForPayment(UUID paymentId, Instant now) {
-                        retryTasks.values().stream()
-                                .filter(
-                                        t ->
-                                                t.paymentId().equals(paymentId)
-                                                        && t.status() == RetryTaskStatus.PENDING)
-                                .forEach(t -> t.markCancelled(now));
-                    }
-                };
-
-        orchestrator =
-                new PaymentOrchestrator(
-                        catalogService,
-                        customerService,
-                        walletService,
-                        feeService,
-                        fraudCheckService,
-                        gatewayFactory,
-                        inquiryRepo,
-                        paymentRepo,
-                        idempotencyRepo,
-                        retryRepo,
-                        properties,
-                        publishedEvents::add,
-                        TransactionOperations.withoutTransaction(),
-                        clock);
-        retryWorker =
-                new RetryTaskWorker(
-                        retryRepo,
-                        paymentRepo,
-                        gatewayFactory,
-                        orchestrator,
-                        properties,
-                        TransactionOperations.withoutTransaction(),
-                        clock);
+    void resetBillerState() {
+        AQUACO_SERVER.resetAll();
+        circuitBreakerRegistry.circuitBreaker("aquaco").reset();
     }
 
     @Test
-    void aquaCoRefusalTransitionsFailedThenRefundedReleasesHoldAndKeepsReason() {
-        gatewayFactory
-                .gateway("AQUACO")
-                .inquiryAmount(Money.of("200.00"))
-                .willRefuse("AQU_AMOUNT_EXCEEDS_BILL", "Amount exceeds bill");
+    void aquaCoRefusalTransitionsFailedThenRefundedReleasesHoldAndKeepsReason() throws Exception {
+        stubAquaCoInquiry("200.00");
+        stubAquaCoSoapFaultRefusal(0);
+
+        TestCustomer customer = registerAndFundCustomer("1000.00");
+        Money feeBefore =
+                walletService.balanceOf(paymentsProperties.feeIncomeWalletId()).available();
+
         BillInquiryView inquiry =
-                orchestrator.inquire(
+                paymentService.inquire(
                         new InquiryCommand(
-                                customerId,
+                                customer.customerId(),
                                 AQUACO_SERVICE_ID,
                                 Map.of("account_number", "123456789")));
 
         PaymentResult result =
-                orchestrator.pay(new PayCommand(inquiry.inquiryId(), customerId, null), "HC3-REF");
+                paymentService.pay(
+                        new PayCommand(inquiry.inquiryId(), customer.customerId(), null),
+                        "HC3-REF-" + UUID.randomUUID());
 
         assertThat(result.status()).isEqualTo(PaymentStatus.REFUNDED);
-        assertThat(result.reason())
-                .contains("AQU_AMOUNT_EXCEEDS_BILL")
-                .contains("Amount exceeds bill");
+        assertThat(result.reason()).contains("AMOUNT_EXCEEDS_BILL").contains("Amount exceeds bill");
 
-        // Exact lifecycle: INITIATED -> FUNDS_HELD -> SENT_TO_BILLER -> FAILED -> REFUNDED
-        Payment saved = paymentsByRef.get(result.reference());
+        // Exact persisted lifecycle: INITIATED -> FUNDS_HELD -> SENT_TO_BILLER -> FAILED ->
+        // REFUNDED
+        Payment saved = paymentRepository.findByReference(result.reference()).orElseThrow();
         assertThat(saved.events())
                 .extracting(PaymentEvent::toStatus)
                 .containsExactly(
@@ -261,53 +136,85 @@ class HardCase3_BillerRefusalTest {
                         PaymentStatus.SENT_TO_BILLER,
                         PaymentStatus.FAILED,
                         PaymentStatus.REFUNDED);
-        assertThat(saved.failureReason()).contains("AQU_AMOUNT_EXCEEDS_BILL");
+        assertThat(saved.failureReason()).contains("AMOUNT_EXCEEDS_BILL");
 
-        // Hold placed then released; available balance restored to 1000.00, fee wallet untouched.
-        assertThat(walletService.balanceOf(customerWalletId).available())
-                .isEqualTo(Money.of("1000.00"));
-        assertThat(walletService.balanceOf(customerWalletId).held()).isEqualTo(Money.zero());
-        assertThat(walletService.balanceOf(feeWalletId).available()).isEqualTo(Money.zero());
-        assertThat(walletService.moneyMoved())
-                .extracting(m -> m.entryType())
-                .contains(LedgerEntryType.HOLD.name(), LedgerEntryType.HOLD_RELEASE.name());
+        // Full hold released back to customer; fee wallet untouched; circuit breaker stays CLOSED.
+        WalletBalance balance = walletService.balanceOf(customer.walletId());
+        assertThat(balance.available()).isEqualTo(Money.of("1000.00"));
+        assertThat(balance.held()).isEqualTo(Money.zero());
+        assertThat(walletService.balanceOf(paymentsProperties.feeIncomeWalletId()).available())
+                .isEqualTo(feeBefore);
+        assertThat(circuitBreakerRegistry.circuitBreaker("aquaco").getState().name())
+                .isEqualTo("CLOSED");
 
-        assertThat(publishedEvents)
-                .hasSize(2)
-                .satisfiesExactly(
-                        first -> {
-                            assertThat(first).isInstanceOf(PaymentFailed.class);
-                            assertThat(((PaymentFailed) first).reason())
-                                    .contains("AQU_AMOUNT_EXCEEDS_BILL");
-                        },
-                        second -> assertThat(second).isInstanceOf(PaymentRefunded.class));
+        assertThat(
+                        applicationEvents.stream(PaymentFailed.class)
+                                .filter(e -> e.reference().equals(result.reference()))
+                                .toList())
+                .singleElement()
+                .satisfies(e -> assertThat(e.reason()).contains("AMOUNT_EXCEEDS_BILL"));
+        assertThat(
+                        applicationEvents.stream(PaymentRefunded.class)
+                                .filter(e -> e.reference().equals(result.reference()))
+                                .count())
+                .isEqualTo(1L);
     }
 
     @Test
-    void lateRefusalOnUnknownRetryTransitionsUnknownFailedRefundedAndReleasesHold() {
-        gatewayFactory
-                .gateway("AQUACO")
-                .inquiryAmount(Money.of("200.00"))
-                .willTimeout()
-                .willRefuse("AQU_AMOUNT_EXCEEDS_BILL", "Amount exceeds bill");
+    void lateRefusalOnUnknownRetryTransitionsUnknownFailedRefundedAndReleasesHold()
+            throws Exception {
+        stubAquaCoInquiry("200.00");
+        // HTTP 504 maps immediately to NO_ANSWER -> UNKNOWN with hold kept.
+        AQUACO_SERVER.stubFor(
+                post(urlEqualTo("/soap"))
+                        .withRequestBody(containing("PayBill"))
+                        .willReturn(aResponse().withStatus(504)));
+        // Status query confirms AquaCo refused the payment.
+        AQUACO_SERVER.stubFor(
+                post(urlEqualTo("/soap"))
+                        .withRequestBody(containing("GetPaymentStatus"))
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(200)
+                                        .withHeader("Content-Type", "text/xml; charset=utf-8")
+                                        .withBody(
+                                                """
+                                                <soapenv:Envelope
+                                                  xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"
+                                                  xmlns:tns="http://aquaco.eg/billing/v1">
+                                                  <soapenv:Body>
+                                                    <tns:GetPaymentStatusResponse>
+                                                      <tns:Status>REFUSED</tns:Status>
+                                                      <tns:ErrorCode>AQU_AMOUNT_EXCEEDS_BILL</tns:ErrorCode>
+                                                      <tns:Message>Amount exceeds bill</tns:Message>
+                                                    </tns:GetPaymentStatusResponse>
+                                                  </soapenv:Body>
+                                                </soapenv:Envelope>
+                                                """)));
+
+        TestCustomer customer = registerAndFundCustomer("1000.00");
         BillInquiryView inquiry =
-                orchestrator.inquire(
+                paymentService.inquire(
                         new InquiryCommand(
-                                customerId,
+                                customer.customerId(),
                                 AQUACO_SERVICE_ID,
                                 Map.of("account_number", "123456789")));
 
         PaymentResult initial =
-                orchestrator.pay(new PayCommand(inquiry.inquiryId(), customerId, null), "HC3-LATE");
+                paymentService.pay(
+                        new PayCommand(inquiry.inquiryId(), customer.customerId(), null),
+                        "HC3-LATE-" + UUID.randomUUID());
         assertThat(initial.status()).isEqualTo(PaymentStatus.UNKNOWN);
-        assertThat(walletService.balanceOf(customerWalletId).held()).isEqualTo(Money.of("202.50"));
+        assertThat(walletService.balanceOf(customer.walletId()).available())
+                .isEqualTo(Money.of("797.50"));
+        assertThat(walletService.balanceOf(customer.walletId()).held())
+                .isEqualTo(Money.of("202.50"));
 
-        clock.advance(Duration.ofMinutes(1));
-        assertThat(retryWorker.processDueTasks()).isEqualTo(1);
+        assertThat(retryTaskWorker.processDueTasks()).isGreaterThanOrEqualTo(1);
 
-        Payment saved = paymentsByRef.get(initial.reference());
+        Payment saved = paymentRepository.findByReference(initial.reference()).orElseThrow();
         assertThat(saved.status()).isEqualTo(PaymentStatus.REFUNDED);
-        assertThat(saved.failureReason()).contains("AQU_AMOUNT_EXCEEDS_BILL");
+        assertThat(saved.failureReason()).contains("AMOUNT_EXCEEDS_BILL");
         assertThat(saved.events())
                 .extracting(PaymentEvent::toStatus)
                 .containsExactly(
@@ -317,35 +224,179 @@ class HardCase3_BillerRefusalTest {
                         PaymentStatus.UNKNOWN,
                         PaymentStatus.FAILED,
                         PaymentStatus.REFUNDED);
-        assertThat(walletService.balanceOf(customerWalletId).available())
-                .isEqualTo(Money.of("1000.00"));
-        assertThat(walletService.balanceOf(customerWalletId).held()).isEqualTo(Money.zero());
+
+        WalletBalance balance = walletService.balanceOf(customer.walletId());
+        assertThat(balance.available()).isEqualTo(Money.of("1000.00"));
+        assertThat(balance.held()).isEqualTo(Money.zero());
+
+        assertThat(
+                        applicationEvents.stream(PaymentFailed.class)
+                                .filter(e -> e.reference().equals(initial.reference()))
+                                .count())
+                .isEqualTo(1L);
+        assertThat(
+                        applicationEvents.stream(PaymentRefunded.class)
+                                .filter(e -> e.reference().equals(initial.reference()))
+                                .count())
+                .isEqualTo(1L);
     }
 
-    private static final class MutableClock extends Clock {
-        private Instant current;
+    @Test
+    void concurrentAquaCoRefusalsReleaseAllHoldsCleanlyOnPostgres() throws Exception {
+        stubAquaCoInquiry("200.00");
+        stubAquaCoSoapFaultRefusal(40);
 
-        MutableClock(Instant initial) {
-            this.current = initial;
+        TestCustomer customer = registerAndFundCustomer("1000.00");
+        int threads = 4;
+        List<BillInquiryView> inquiries = new ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            inquiries.add(
+                    paymentService.inquire(
+                            new InquiryCommand(
+                                    customer.customerId(),
+                                    AQUACO_SERVICE_ID,
+                                    Map.of("account_number", "123456789"))));
         }
 
-        void advance(Duration duration) {
-            this.current = this.current.plus(duration);
+        CountDownLatch ready = new CountDownLatch(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<PaymentResult>> futures = new ArrayList<>();
+
+        try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
+            for (int i = 0; i < threads; i++) {
+                UUID inquiryId = inquiries.get(i).inquiryId();
+                Callable<PaymentResult> task =
+                        () -> {
+                            ready.countDown();
+                            start.await();
+                            return paymentService.pay(
+                                    new PayCommand(inquiryId, customer.customerId(), null),
+                                    "HC3-PAR-" + UUID.randomUUID());
+                        };
+                futures.add(pool.submit(task));
+            }
+            ready.await();
+            start.countDown();
+
+            List<PaymentResult> results = new ArrayList<>();
+            for (Future<PaymentResult> future : futures) {
+                results.add(future.get());
+            }
+
+            assertThat(results)
+                    .hasSize(threads)
+                    .extracting(PaymentResult::status)
+                    .containsOnly(PaymentStatus.REFUNDED);
+
+            List<String> refs = results.stream().map(PaymentResult::reference).toList();
+            assertThat(
+                            applicationEvents.stream(PaymentFailed.class)
+                                    .filter(e -> refs.contains(e.reference()))
+                                    .count())
+                    .isEqualTo(threads);
+            assertThat(
+                            applicationEvents.stream(PaymentRefunded.class)
+                                    .filter(e -> refs.contains(e.reference()))
+                                    .count())
+                    .isEqualTo(threads);
         }
 
-        @Override
-        public ZoneOffset getZone() {
-            return ZoneOffset.UTC;
-        }
-
-        @Override
-        public Clock withZone(java.time.ZoneId zone) {
-            return this;
-        }
-
-        @Override
-        public Instant instant() {
-            return current;
-        }
+        WalletBalance balance = walletService.balanceOf(customer.walletId());
+        assertThat(balance.available()).isEqualTo(Money.of("1000.00"));
+        assertThat(balance.held()).isEqualTo(Money.zero());
     }
+
+    private void stubAquaCoInquiry(String amountDue) {
+        AQUACO_SERVER.stubFor(
+                post(urlEqualTo("/soap"))
+                        .withRequestBody(containing("InquireBill"))
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(200)
+                                        .withHeader("Content-Type", "text/xml; charset=utf-8")
+                                        .withBody(
+                                                """
+                                                <soapenv:Envelope
+                                                  xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"
+                                                  xmlns:tns="http://aquaco.eg/billing/v1">
+                                                  <soapenv:Body>
+                                                    <tns:InquireBillResponse>
+                                                      <tns:BillerReference>AQU-INQ-HC3</tns:BillerReference>
+                                                      <tns:SubscriberName>Nadia Khalil</tns:SubscriberName>
+                                                      <tns:AmountDue>%s</tns:AmountDue>
+                                                    </tns:InquireBillResponse>
+                                                  </soapenv:Body>
+                                                </soapenv:Envelope>
+                                                """
+                                                        .formatted(amountDue))));
+    }
+
+    private void stubAquaCoSoapFaultRefusal(int delayMs) {
+        AQUACO_SERVER.stubFor(
+                post(urlEqualTo("/soap"))
+                        .withRequestBody(containing("PayBill"))
+                        .willReturn(
+                                aResponse()
+                                        .withFixedDelay(delayMs)
+                                        .withStatus(500)
+                                        .withHeader("Content-Type", "text/xml; charset=utf-8")
+                                        .withBody(
+                                                """
+                                                <soapenv:Envelope
+                                                  xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"
+                                                  xmlns:tns="http://aquaco.eg/billing/v1">
+                                                  <soapenv:Body>
+                                                    <soapenv:Fault>
+                                                      <faultcode>soapenv:Client</faultcode>
+                                                      <faultstring>Amount too high</faultstring>
+                                                      <detail>
+                                                        <tns:AquaCoFault>
+                                                          <tns:ErrorCode>AQU_AMOUNT_EXCEEDS_BILL</tns:ErrorCode>
+                                                          <tns:Message>Amount exceeds bill</tns:Message>
+                                                        </tns:AquaCoFault>
+                                                      </detail>
+                                                    </soapenv:Fault>
+                                                  </soapenv:Body>
+                                                </soapenv:Envelope>
+                                                """)));
+    }
+
+    private TestCustomer registerAndFundCustomer(String topUpAmount) throws Exception {
+        String phone = "010" + ThreadLocalRandom.current().nextInt(10_000_000, 100_000_000);
+        String password = "Password123!";
+        MvcResult reg =
+                mockMvc.perform(
+                                MockMvcRequestBuilders.post("/api/v1/customers")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(
+                                                """
+                                                {
+                                                  "fullName": "HC3 Integration Customer",
+                                                  "phone": "%s",
+                                                  "email": "hc3-%s@paylink.local",
+                                                  "password": "%s"
+                                                }
+                                                """
+                                                        .formatted(
+                                                                phone,
+                                                                UUID.randomUUID(),
+                                                                password)))
+                        .andExpect(status().isCreated())
+                        .andReturn();
+        JsonNode json = objectMapper.readTree(reg.getResponse().getContentAsString());
+        UUID customerId = UUID.fromString(json.get("customerId").asString());
+        UUID walletId = UUID.fromString(json.get("walletId").asString());
+
+        mockMvc.perform(
+                        MockMvcRequestBuilders.post("/api/v1/wallets/me/top-ups")
+                                .with(httpBasic(phone, password))
+                                .header("Idempotency-Key", "HC3-TOPUP-" + UUID.randomUUID())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"amount\":\"" + topUpAmount + "\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.available").value(topUpAmount));
+        return new TestCustomer(customerId, walletId, phone, password);
+    }
+
+    private record TestCustomer(UUID customerId, UUID walletId, String phone, String password) {}
 }
