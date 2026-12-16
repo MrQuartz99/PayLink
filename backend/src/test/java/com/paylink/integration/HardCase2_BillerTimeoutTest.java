@@ -17,6 +17,8 @@ import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.paylink.TestcontainersConfiguration;
 import com.paylink.payments.application.RetryTaskWorker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
@@ -154,6 +156,7 @@ class HardCase2_BillerTimeoutTest {
                         .get("inquiryId")
                         .asString();
 
+        Instant startedAt = Instant.now();
         MvcResult paymentResult =
                 mockMvc.perform(
                                 post("/api/v1/payments")
@@ -164,6 +167,9 @@ class HardCase2_BillerTimeoutTest {
                         .andExpect(status().isCreated())
                         .andExpect(jsonPath("$.status").value("UNKNOWN"))
                         .andReturn();
+        Duration elapsed = Duration.between(startedAt, Instant.now());
+        assertThat(elapsed).isGreaterThanOrEqualTo(Duration.ofSeconds(9));
+        assertThat(elapsed).isLessThan(Duration.ofSeconds(12));
 
         JsonNode paymentJson =
                 objectMapper.readTree(paymentResult.getResponse().getContentAsString());
