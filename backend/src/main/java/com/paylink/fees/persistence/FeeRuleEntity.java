@@ -1,6 +1,7 @@
 package com.paylink.fees.persistence;
 
 import com.paylink.fees.domain.FeeType;
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -14,6 +15,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -53,11 +55,63 @@ public class FeeRuleEntity {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    @OneToMany(mappedBy = "feeRule", fetch = FetchType.LAZY)
+    @OneToMany(
+            mappedBy = "feeRule",
+            fetch = FetchType.LAZY,
+            cascade = CascadeType.ALL,
+            orphanRemoval = true)
     @OrderBy("upTo ASC")
     private List<FeeTierEntity> tiers = new ArrayList<>();
 
     protected FeeRuleEntity() {}
+
+    public FeeRuleEntity(
+            UUID id,
+            UUID serviceId,
+            FeeType type,
+            BigDecimal fixedAmount,
+            BigDecimal percentage,
+            BigDecimal minimumFee,
+            boolean active,
+            Instant createdAt,
+            Instant updatedAt) {
+        this.id = Objects.requireNonNull(id, "id must not be null");
+        this.serviceId = Objects.requireNonNull(serviceId, "serviceId must not be null");
+        this.type = Objects.requireNonNull(type, "type must not be null");
+        this.fixedAmount = fixedAmount;
+        this.percentage = percentage;
+        this.minimumFee = minimumFee;
+        this.active = active;
+        this.createdAt = Objects.requireNonNull(createdAt, "createdAt must not be null");
+        this.updatedAt = Objects.requireNonNull(updatedAt, "updatedAt must not be null");
+    }
+
+    public void update(
+            UUID serviceId,
+            FeeType type,
+            BigDecimal fixedAmount,
+            BigDecimal percentage,
+            BigDecimal minimumFee,
+            boolean active,
+            Instant updatedAt) {
+        this.serviceId = Objects.requireNonNull(serviceId, "serviceId must not be null");
+        this.type = Objects.requireNonNull(type, "type must not be null");
+        this.fixedAmount = fixedAmount;
+        this.percentage = percentage;
+        this.minimumFee = minimumFee;
+        this.active = active;
+        this.updatedAt = Objects.requireNonNull(updatedAt, "updatedAt must not be null");
+    }
+
+    public void clearTiers() {
+        tiers.clear();
+    }
+
+    public void addTier(FeeTierEntity tier) {
+        Objects.requireNonNull(tier, "tier must not be null");
+        tier.assignRule(this);
+        tiers.add(tier);
+    }
 
     public UUID getId() {
         return id;

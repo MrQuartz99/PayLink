@@ -8,4 +8,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface PromotionJpaRepository extends JpaRepository<PromotionEntity, UUID> {
 
     List<PromotionEntity> findByBillerIdAndActiveTrueOrderByStartsAtAsc(UUID billerId);
+
+    List<PromotionEntity> findAllByOrderByStartsAtAsc();
 }

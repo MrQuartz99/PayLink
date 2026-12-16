@@ -5,7 +5,6 @@ import com.paylink.fraud.FraudCheckService;
 import com.paylink.fraud.FraudResult;
 import com.paylink.fraud.domain.FraudPolicy;
 import com.paylink.fraud.domain.FraudSettingRepository;
-import com.paylink.shared.Money;
 import java.time.Duration;
 import java.util.Objects;
 import org.slf4j.Logger;
@@ -31,16 +30,7 @@ public class FraudPolicyCheckService implements FraudCheckService {
             FraudSettingRepository settingRepository, FraudProperties properties) {
         this.settingRepository =
                 Objects.requireNonNull(settingRepository, "settingRepository must not be null");
-        Objects.requireNonNull(properties, "properties must not be null");
-        this.defaultPolicy =
-                new FraudPolicy(
-                        Money.of(properties.singlePaymentMin()),
-                        Money.of(properties.singlePaymentMax()),
-                        Money.of(properties.dailyLimitBasic()),
-                        Money.of(properties.dailyLimitVerified()),
-                        Math.toIntExact(properties.velocityWindow().toSeconds()),
-                        properties.velocityMaxPayments(),
-                        Math.toIntExact(properties.velocityBlock().toMinutes()));
+        this.defaultPolicy = FraudDefaults.from(properties);
     }
 
     @Override
