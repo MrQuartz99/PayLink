@@ -8,18 +8,30 @@ import com.paylink.shared.Money;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-// TODO(Member B): extend PaymentServiceContract
-class FakePaymentServiceTest {
+class FakePaymentServiceTest extends PaymentServiceContract {
 
-    @Test
-    void appliesBillerResultExactlyOnceAndRejectsUnsupportedOps() {
-        FakePaymentService payments = new FakePaymentService();
-        PaymentView preset =
+    private FakePaymentService payments;
+
+    @BeforeEach
+    void setUp() {
+        payments = new FakePaymentService();
+    }
+
+    @Override
+    protected PaymentService paymentService() {
+        return payments;
+    }
+
+    @Override
+    protected String seedSentToBillerPayment() {
+        String ref = "PAY-FAKE-" + UUID.randomUUID().toString().substring(0, 8);
+        payments.preset(
                 new PaymentView(
                         UUID.randomUUID(),
-                        "PAY-100",
+                        ref,
                         UUID.randomUUID(),
                         null,
                         UUID.randomUUID(),
@@ -29,18 +41,17 @@ class FakePaymentServiceTest {
                         Money.of("102.50"),
                         PaymentStatus.SENT_TO_BILLER,
                         Instant.now(),
-                        Instant.now());
-        payments.preset(preset);
+                        Instant.now()));
+        return ref;
+    }
 
-        payments.onBillerResult("PAY-100", BillerOutcome.CONFIRMED, "ok");
-        payments.onBillerResult("PAY-100", BillerOutcome.REFUSED, "duplicate ignored");
+    @Test
+    void recordsBillerResultsAndRejectsUnsupportedOps() {
+        String ref = seedSentToBillerPayment();
+        payments.onBillerResult(ref, BillerOutcome.CONFIRMED, "ok");
+        payments.onBillerResult(ref, BillerOutcome.REFUSED, "duplicate ignored");
 
-        assertThat(payments.findByReference("PAY-100"))
-                .get()
-                .extracting(PaymentView::status)
-                .isEqualTo(PaymentStatus.COMPLETED);
         assertThat(payments.billerResults()).hasSize(2);
-
         assertThatThrownBy(
                         () ->
                                 payments.inquire(

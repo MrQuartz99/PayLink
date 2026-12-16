@@ -5,7 +5,9 @@ import com.paylink.payments.PayCommand;
 import com.paylink.payments.PaymentResult;
 import com.paylink.payments.application.PaymentOrchestrator;
 import com.paylink.payments.application.PaymentReadService;
+import com.paylink.payments.application.RefundService;
 import com.paylink.payments.domain.BillInquiry;
+import com.paylink.payments.domain.RefundRequest;
 import com.paylink.shared.security.CurrentUser;
 import com.paylink.shared.web.GlobalExceptionHandler.ValidationError;
 import com.paylink.shared.web.PageResponse;
@@ -38,11 +40,15 @@ public class PaymentController {
 
     private final PaymentOrchestrator paymentOrchestrator;
     private final PaymentReadService paymentReadService;
+    private final RefundService refundService;
 
     public PaymentController(
-            PaymentOrchestrator paymentOrchestrator, PaymentReadService paymentReadService) {
+            PaymentOrchestrator paymentOrchestrator,
+            PaymentReadService paymentReadService,
+            RefundService refundService) {
         this.paymentOrchestrator = paymentOrchestrator;
         this.paymentReadService = paymentReadService;
+        this.refundService = refundService;
     }
 
     @PostMapping("/inquiries")
@@ -153,6 +159,28 @@ public class PaymentController {
         CurrentUser user = CurrentUser.from(authentication);
         return PaymentDetailDto.from(
                 paymentReadService.getForCustomer(user.subjectId(), reference));
+    }
+
+    @PostMapping("/{ref}/refunds")
+    @Operation(
+            summary = "Request a refund for a completed payment",
+            description =
+                    "Creates a separate PENDING RefundRequest for one of the signed-in customer's"
+                            + " COMPLETED payments without changing the payment status (FR-27).")
+    @ApiResponse(responseCode = "201", description = "Refund request created")
+    @ApiResponse(responseCode = "400", description = "Validation failed")
+    @ApiResponse(responseCode = "401", description = "Authentication required")
+    @ApiResponse(responseCode = "404", description = "Payment not found")
+    @ApiResponse(responseCode = "409", description = "Refund request already exists")
+    @ApiResponse(responseCode = "422", description = "Payment is not in COMPLETED state")
+    public ResponseEntity<RefundRequestDto> requestRefund(
+            Authentication authentication,
+            @PathVariable("ref") String reference,
+            @Valid @RequestBody RefundReasonRequestDto request) {
+        CurrentUser user = CurrentUser.from(authentication);
+        RefundRequest created =
+                refundService.requestRefund(user.subjectId(), reference, request.reason());
+        return ResponseEntity.status(HttpStatus.CREATED).body(RefundRequestDto.from(created));
     }
 
     private ResponseEntity<ProblemDetail> badRequest(

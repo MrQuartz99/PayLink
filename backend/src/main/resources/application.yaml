@@ -70,6 +70,7 @@ paylink:
   payments:
     inquiry-ttl: PT15M
     retry-delays: [PT1M, PT5M, PT15M]
+    retry-poll-interval: PT30S
     fee-income-wallet-id: 00000000-0000-4000-8000-0000000000ff
     max-page-size: 100
   integration:

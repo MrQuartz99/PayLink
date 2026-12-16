@@ -15,8 +15,11 @@ import com.paylink.payments.application.PaymentOrchestrator;
 import com.paylink.payments.application.PaymentReadService;
 import com.paylink.payments.application.PaymentReadService.PaymentDetailInfo;
 import com.paylink.payments.application.PaymentReadService.PaymentSummaryInfo;
+import com.paylink.payments.application.RefundService;
 import com.paylink.payments.domain.BillInquiry;
 import com.paylink.payments.domain.PaymentEvent;
+import com.paylink.payments.domain.RefundRequest;
+import com.paylink.payments.domain.RefundStatus;
 import com.paylink.shared.ConflictException;
 import com.paylink.shared.Money;
 import com.paylink.shared.security.PayLinkUser;
@@ -51,6 +54,7 @@ class PaymentControllerTest {
 
     @MockitoBean private PaymentOrchestrator paymentOrchestrator;
     @MockitoBean private PaymentReadService paymentReadService;
+    @MockitoBean private RefundService refundService;
     @MockitoBean private UserDetailsService userDetailsService;
 
     @BeforeEach
@@ -153,7 +157,7 @@ class PaymentControllerTest {
     }
 
     @Test
-    void listAndGetPaymentReturnPageAndTimeline() throws Exception {
+    void listGetAndRequestRefundReturnExpectedResponses() throws Exception {
         UUID paymentId = UUID.randomUUID();
         PaymentSummaryInfo summary =
                 new PaymentSummaryInfo(
@@ -164,10 +168,14 @@ class PaymentControllerTest {
                         "Electricity Bill",
                         CUSTOMER_ID,
                         "Nadia Hassan",
+                        null,
                         Money.of("350.00"),
                         Money.of("2.50"),
                         Money.of("352.50"),
+                        Money.zero(),
                         PaymentStatus.COMPLETED,
+                        null,
+                        null,
                         NOW,
                         NOW.plusSeconds(2));
         when(paymentReadService.listForCustomer(CUSTOMER_ID, 0, 20))
@@ -190,7 +198,20 @@ class PaymentControllerTest {
                                                 PaymentStatus.SENT_TO_BILLER,
                                                 PaymentStatus.COMPLETED,
                                                 "Confirmed by biller",
-                                                NOW.plusSeconds(2)))));
+                                                NOW.plusSeconds(2))),
+                                null));
+        when(refundService.requestRefund(CUSTOMER_ID, "PAY-1001", "Duplicate bill"))
+                .thenReturn(
+                        RefundRequest.reconstitute(
+                                UUID.randomUUID(),
+                                paymentId,
+                                RefundStatus.PENDING,
+                                "Duplicate bill",
+                                null,
+                                CUSTOMER_ID,
+                                null,
+                                NOW.plusSeconds(5),
+                                null));
 
         mockMvc.perform(get("/api/v1/payments").with(httpBasic("customer", "demo")))
                 .andExpect(status().isOk())
@@ -203,6 +224,15 @@ class PaymentControllerTest {
                 .andExpect(jsonPath("$.payment.reference").value("PAY-1001"))
                 .andExpect(jsonPath("$.events.length()").value(2))
                 .andExpect(jsonPath("$.events[1].status").value("COMPLETED"));
+
+        mockMvc.perform(
+                        post("/api/v1/payments/PAY-1001/refunds")
+                                .with(httpBasic("customer", "demo"))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"reason\":\"Duplicate bill\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.requestReason").value("Duplicate bill"));
     }
 
     @Test

@@ -11,6 +11,7 @@ import com.paylink.catalog.FakeCatalogService;
 import com.paylink.fees.FakeFeeService;
 import com.paylink.fraud.FakeFraudCheckService;
 import com.paylink.integration.BillerOutcome;
+import com.paylink.integration.BillerResultReceived;
 import com.paylink.integration.BillerUnavailableException;
 import com.paylink.integration.FakeBillerGatewayFactory;
 import com.paylink.payments.BillInquiryView;
@@ -28,14 +29,19 @@ import com.paylink.payments.domain.IdempotencyRecord;
 import com.paylink.payments.domain.IdempotencyRepository;
 import com.paylink.payments.domain.Payment;
 import com.paylink.payments.domain.PaymentRepository;
+import com.paylink.payments.domain.RetryTask;
+import com.paylink.payments.domain.RetryTaskRepository;
+import com.paylink.payments.domain.RetryTaskStatus;
 import com.paylink.shared.BusinessRuleException;
 import com.paylink.shared.ConflictException;
 import com.paylink.shared.Money;
+import com.paylink.shared.NotFoundException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -67,6 +73,7 @@ class PaymentOrchestratorTest {
     private InMemoryInquiryRepo inquiryRepo;
     private InMemoryPaymentRepo paymentRepo;
     private InMemoryIdempotencyRepo idempotencyRepo;
+    private InMemoryRetryTaskRepo retryTaskRepo;
     private List<Object> publishedEvents;
     private MutableClock clock;
 
@@ -75,6 +82,8 @@ class PaymentOrchestratorTest {
     private UUID feeWalletId;
 
     private PaymentOrchestrator orchestrator;
+    private RetryTaskWorker retryWorker;
+    private BillerResultEventListener callbackListener;
 
     @BeforeEach
     void setUp() {
@@ -87,6 +96,7 @@ class PaymentOrchestratorTest {
         inquiryRepo = new InMemoryInquiryRepo();
         paymentRepo = new InMemoryPaymentRepo();
         idempotencyRepo = new InMemoryIdempotencyRepo();
+        retryTaskRepo = new InMemoryRetryTaskRepo();
         publishedEvents = new ArrayList<>();
         clock = new MutableClock(NOW);
 
@@ -123,10 +133,21 @@ class PaymentOrchestratorTest {
                         inquiryRepo,
                         paymentRepo,
                         idempotencyRepo,
+                        retryTaskRepo,
                         properties,
                         publishedEvents::add,
                         TransactionOperations.withoutTransaction(),
                         clock);
+        retryWorker =
+                new RetryTaskWorker(
+                        retryTaskRepo,
+                        paymentRepo,
+                        gatewayFactory,
+                        orchestrator,
+                        properties,
+                        TransactionOperations.withoutTransaction(),
+                        clock);
+        callbackListener = new BillerResultEventListener(orchestrator);
     }
 
     @Test
@@ -514,6 +535,146 @@ class PaymentOrchestratorTest {
         }
     }
 
+    @Test
+    void fr13TimeoutSchedulesRetriesAt1m5m15mAndExhaustsWithoutAutoRefund() {
+        gatewayFactory
+                .gateway("ELECTROCO")
+                .inquiryAmount(Money.of("350.00"))
+                .willTimeout()
+                .willTimeout()
+                .willTimeout()
+                .willTimeout();
+        BillInquiryView inquiry =
+                orchestrator.inquire(
+                        new InquiryCommand(
+                                customerId,
+                                ELECTROCO_SERVICE_ID,
+                                Map.of("meter_number", "12345678901")));
+
+        PaymentResult result =
+                orchestrator.pay(
+                        new PayCommand(inquiry.inquiryId(), customerId, null), "K-RETRY-EXHAUST");
+        assertThat(result.status()).isEqualTo(PaymentStatus.UNKNOWN);
+
+        UUID paymentId = orchestrator.findByReference(result.reference()).orElseThrow().id();
+        assertThat(retryTaskRepo.findByPaymentId(paymentId)).hasSize(1);
+        assertThat(retryWorker.processDueTasks()).isZero();
+
+        // Attempt 1 at +1 min
+        clock.advance(Duration.ofMinutes(1));
+        assertThat(retryWorker.processDueTasks()).isEqualTo(1);
+        assertThat(retryTaskRepo.findByPaymentId(paymentId)).hasSize(2);
+
+        // Attempt 2 at +5 min
+        clock.advance(Duration.ofMinutes(5));
+        assertThat(retryWorker.processDueTasks()).isEqualTo(1);
+        assertThat(retryTaskRepo.findByPaymentId(paymentId)).hasSize(3);
+
+        // Attempt 3 at +15 min -> exhausted, payment STILL UNKNOWN with hold kept!
+        clock.advance(Duration.ofMinutes(15));
+        assertThat(retryWorker.processDueTasks()).isEqualTo(1);
+
+        List<RetryTask> allTasks = retryTaskRepo.findByPaymentId(paymentId);
+        assertThat(allTasks)
+                .extracting(RetryTask::attempt, RetryTask::status)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(1, RetryTaskStatus.DONE),
+                        org.assertj.core.groups.Tuple.tuple(2, RetryTaskStatus.DONE),
+                        org.assertj.core.groups.Tuple.tuple(3, RetryTaskStatus.EXHAUSTED));
+
+        assertThat(orchestrator.findByReference(result.reference()).orElseThrow().status())
+                .isEqualTo(PaymentStatus.UNKNOWN);
+        assertThat(walletService.balanceOf(customerWalletId).held()).isEqualTo(Money.of("352.50"));
+        assertThat(publishedEvents).isEmpty();
+    }
+
+    @Test
+    void fr13RetryCompletesUnknownPaymentWhenQueryStatusConfirms() {
+        gatewayFactory
+                .gateway("ELECTROCO")
+                .inquiryAmount(Money.of("350.00"))
+                .willTimeout()
+                .willConfirm();
+        BillInquiryView inquiry =
+                orchestrator.inquire(
+                        new InquiryCommand(
+                                customerId,
+                                ELECTROCO_SERVICE_ID,
+                                Map.of("meter_number", "12345678901")));
+
+        PaymentResult result =
+                orchestrator.pay(
+                        new PayCommand(inquiry.inquiryId(), customerId, null), "K-RETRY-OK");
+        assertThat(result.status()).isEqualTo(PaymentStatus.UNKNOWN);
+
+        clock.advance(Duration.ofMinutes(1));
+        assertThat(retryWorker.processDueTasks()).isEqualTo(1);
+
+        assertThat(orchestrator.findByReference(result.reference()).orElseThrow().status())
+                .isEqualTo(PaymentStatus.COMPLETED);
+        assertThat(walletService.balanceOf(customerWalletId).available())
+                .isEqualTo(Money.of("647.50"));
+        assertThat(walletService.balanceOf(customerWalletId).held()).isEqualTo(Money.zero());
+        assertThat(walletService.balanceOf(feeWalletId).available()).isEqualTo(Money.of("2.50"));
+        assertThat(publishedEvents).singleElement().isInstanceOf(PaymentCompleted.class);
+    }
+
+    @Test
+    void fr14BillerResultEventListenerAppliesOnceCancelsRetriesAndRejectsUnknownRef() {
+        gatewayFactory.gateway("TOPUPNET").inquiryAmount(Money.of("100.00")).willAcceptPending();
+        BillInquiryView inquiry =
+                orchestrator.inquire(
+                        new InquiryCommand(
+                                customerId,
+                                TOPUPNET_SERVICE_ID,
+                                Map.of("phone_number", "01012345678")));
+
+        PaymentResult result =
+                orchestrator.pay(
+                        new PayCommand(inquiry.inquiryId(), customerId, null), "K-CALLBACK");
+        assertThat(result.status()).isEqualTo(PaymentStatus.SENT_TO_BILLER);
+
+        BillerResultReceived confirmed =
+                new BillerResultReceived(
+                        result.reference(),
+                        "TOPUPNET",
+                        BillerOutcome.CONFIRMED,
+                        "TOP-REF-1",
+                        null,
+                        "Top-up delivered",
+                        clock.instant());
+        callbackListener.on(confirmed);
+        // Duplicate callback (even with conflicting outcome) is ignored cleanly.
+        callbackListener.on(
+                new BillerResultReceived(
+                        result.reference(),
+                        "TOPUPNET",
+                        BillerOutcome.REFUSED,
+                        "TOP-REF-1",
+                        "ERR",
+                        "Duplicate",
+                        clock.instant()));
+
+        assertThat(orchestrator.findByReference(result.reference()).orElseThrow().status())
+                .isEqualTo(PaymentStatus.COMPLETED);
+        assertThat(walletService.balanceOf(customerWalletId).held()).isEqualTo(Money.zero());
+        assertThat(publishedEvents).hasSize(1);
+
+        assertThatThrownBy(
+                        () ->
+                                callbackListener.on(
+                                        new BillerResultReceived(
+                                                "PAY-UNKNOWN-REF",
+                                                "TOPUPNET",
+                                                BillerOutcome.CONFIRMED,
+                                                "TOP-99",
+                                                null,
+                                                "Orphan callback",
+                                                clock.instant())))
+                .isInstanceOf(NotFoundException.class)
+                .hasFieldOrPropertyWithValue("code", "PAYMENT_NOT_FOUND");
+    }
+
     private static final class InMemoryIdempotencyRepo implements IdempotencyRepository {
         private final Map<String, IdempotencyRecord> store = new ConcurrentHashMap<>();
 
@@ -525,6 +686,41 @@ class PaymentOrchestratorTest {
         @Override
         public void save(IdempotencyRecord record) {
             store.put(record.idempotencyKey(), record);
+        }
+    }
+
+    private static final class InMemoryRetryTaskRepo implements RetryTaskRepository {
+        private final Map<UUID, RetryTask> store = new ConcurrentHashMap<>();
+
+        @Override
+        public void save(RetryTask task) {
+            store.put(task.id(), task);
+        }
+
+        @Override
+        public List<RetryTask> findDuePending(Instant now) {
+            return store.values().stream()
+                    .filter(t -> t.isDue(now))
+                    .sorted(Comparator.comparing(RetryTask::runAt))
+                    .toList();
+        }
+
+        @Override
+        public List<RetryTask> findByPaymentId(UUID paymentId) {
+            return store.values().stream()
+                    .filter(t -> t.paymentId().equals(paymentId))
+                    .sorted(Comparator.comparingInt(RetryTask::attempt))
+                    .toList();
+        }
+
+        @Override
+        public void cancelPendingForPayment(UUID paymentId, Instant now) {
+            store.values().stream()
+                    .filter(
+                            t ->
+                                    t.paymentId().equals(paymentId)
+                                            && t.status() == RetryTaskStatus.PENDING)
+                    .forEach(t -> t.markCancelled(now));
         }
     }
 }
