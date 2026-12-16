@@ -23,3 +23,8 @@ export function toFormPath(field: string): string {
 export function errorMessage(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback
 }
+
+export function describedBy(id: string, error?: string, hint?: string): string | undefined {
+  if (error) return `${id}-error`
+  return hint ? `${id}-hint` : undefined
+}

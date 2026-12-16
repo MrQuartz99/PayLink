@@ -34,9 +34,10 @@ import {
   BILLER_CODE_PATTERN,
   CATEGORIES,
   CATEGORY_LABELS,
+  describedBy,
   errorMessage,
 } from '@/features/catalog/catalogLabels'
-import { describedBy, FormField } from '@/features/catalog/components/FormField'
+import { FormField } from '@/features/catalog/components/FormField'
 import { ServiceFormDialog } from '@/features/catalog/components/ServiceFormDialog'
 import { ApiError } from '@/shared/api/client'
 import type { AdminBillerDetailDto, AdminServiceDto } from '@/shared/api/types/catalog'

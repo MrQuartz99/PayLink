@@ -27,8 +27,3 @@ export function FormField({ id, label, hint, error, children }: FormFieldProps) 
     </div>
   )
 }
-
-export function describedBy(id: string, error?: string, hint?: string): string | undefined {
-  if (error) return `${id}-error`
-  return hint ? `${id}-hint` : undefined
-}

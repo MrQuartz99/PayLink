@@ -18,11 +18,12 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useCreateService, useUpdateService } from '@/features/catalog/api'
 import {
+  describedBy,
   FIELD_NAME_PATTERN,
   SERVICE_CODE_PATTERN,
   toFormPath,
 } from '@/features/catalog/catalogLabels'
-import { describedBy, FormField } from '@/features/catalog/components/FormField'
+import { FormField } from '@/features/catalog/components/FormField'
 import { ApiError } from '@/shared/api/client'
 import type { AdminServiceDto } from '@/shared/api/types/catalog'
 import { moneySchema, parseMoney } from '@/shared/money'
