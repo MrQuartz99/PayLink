@@ -1,5 +1,6 @@
 package com.paylink.accounts;
 
+import com.paylink.shared.BusinessRuleException;
 import com.paylink.shared.NotFoundException;
 import java.time.Instant;
 import java.util.Map;
@@ -49,6 +50,32 @@ public class FakeCustomerService implements CustomerService {
         Objects.requireNonNull(customerId, "customerId must not be null");
         Objects.requireNonNull(blockedUntil, "blockedUntil must not be null");
         Objects.requireNonNull(reason, "reason must not be null");
+        replaceBlockedUntil(customerId, blockedUntil);
+    }
+
+    @Override
+    public CustomerProfile block(UUID customerId, String reason, String actor, String actorRole) {
+        Objects.requireNonNull(customerId, "customerId must not be null");
+        Objects.requireNonNull(actor, "actor must not be null");
+        Objects.requireNonNull(actorRole, "actorRole must not be null");
+        if (reason == null || reason.isBlank()) {
+            throw new BusinessRuleException("REASON_REQUIRED", "A non-blank reason is required");
+        }
+        return replaceBlockedUntil(customerId, MANUAL_BLOCK_UNTIL);
+    }
+
+    @Override
+    public CustomerProfile unblock(UUID customerId, String reason, String actor, String actorRole) {
+        Objects.requireNonNull(customerId, "customerId must not be null");
+        Objects.requireNonNull(actor, "actor must not be null");
+        Objects.requireNonNull(actorRole, "actorRole must not be null");
+        if (reason == null || reason.isBlank()) {
+            throw new BusinessRuleException("REASON_REQUIRED", "A non-blank reason is required");
+        }
+        return replaceBlockedUntil(customerId, null);
+    }
+
+    private CustomerProfile replaceBlockedUntil(UUID customerId, Instant blockedUntil) {
         CustomerProfile updated =
                 customers.computeIfPresent(
                         customerId,
@@ -63,5 +90,6 @@ public class FakeCustomerService implements CustomerService {
         if (updated == null) {
             throw new NotFoundException("CUSTOMER_NOT_FOUND", "Customer not found: " + customerId);
         }
+        return updated;
     }
 }

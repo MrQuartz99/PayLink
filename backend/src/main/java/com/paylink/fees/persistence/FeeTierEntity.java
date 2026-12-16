@@ -9,6 +9,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 /** Persistence layer JPA entity mapping {@code fees.fee_tier}. */
@@ -34,6 +35,17 @@ public class FeeTierEntity {
     private Instant createdAt;
 
     protected FeeTierEntity() {}
+
+    public FeeTierEntity(UUID id, BigDecimal upTo, BigDecimal fee, Instant createdAt) {
+        this.id = Objects.requireNonNull(id, "id must not be null");
+        this.upTo = upTo;
+        this.fee = Objects.requireNonNull(fee, "fee must not be null");
+        this.createdAt = Objects.requireNonNull(createdAt, "createdAt must not be null");
+    }
+
+    void assignRule(FeeRuleEntity feeRule) {
+        this.feeRule = Objects.requireNonNull(feeRule, "feeRule must not be null");
+    }
 
     public UUID getId() {
         return id;
