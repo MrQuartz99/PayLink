@@ -280,24 +280,53 @@ package "fraud" {
 
 ' ===================== notifications =====================
 package "notifications" {
-  entity message_template {
-    * code : VARCHAR(40) <<PK>>
-    --
-    * channel : VARCHAR(5)  ' SMS | EMAIL | PUSH
-    * text : VARCHAR(500)
-  }
-
-  entity notification {
+  entity notification_template {
     * id : UUID <<PK>>
     --
-    * customer_id : UUID
-    * template_code : VARCHAR(40) <<FK>>
-    * channel : VARCHAR(5)
-    * body : VARCHAR(500)
-    * status : VARCHAR(12)  ' PENDING | SENT | UNDELIVERED
-    * attempts : SMALLINT
-    payment_ref : VARCHAR(40)
+    * code : VARCHAR(40)
+    * channel : VARCHAR(10)  ' SMS | PUSH
+    * body_template : TEXT  ' {{variable}} placeholders
+    * active : BOOLEAN
     * created_at : TIMESTAMPTZ
+    * updated_at : TIMESTAMPTZ
+    .. UNIQUE (code, channel) (V66) ..
+  }
+
+  entity notification_outbox {
+    * id : UUID <<PK>>
+    --
+    * event_id : UUID <<UNIQUE>>
+    * event_type : VARCHAR(40)
+    reference : VARCHAR(80)
+    * correlation_id : VARCHAR(80)
+    * payload : TEXT  ' JSON NotificationMessage
+    * status : VARCHAR(12)  ' PENDING | PUBLISHED
+    * attempt_count : INT
+    last_error : TEXT
+    * created_at : TIMESTAMPTZ
+    published_at : TIMESTAMPTZ
+    * updated_at : TIMESTAMPTZ
+    .. written in the payment transaction; relayed by the scheduled outbox relay (V67) ..
+  }
+
+  entity notification_delivery {
+    * id : UUID <<PK>>
+    --
+    * event_id : UUID
+    * event_type : VARCHAR(40)
+    * correlation_id : VARCHAR(80)
+    * customer_id : UUID
+    * recipient : VARCHAR(120)
+    * channel : VARCHAR(10)  ' SMS | PUSH
+    * template_code : VARCHAR(40) <<FK>>
+    * body : TEXT
+    * status : VARCHAR(15)  ' PENDING | RETRYING | DELIVERED | UNDELIVERED
+    * attempt_count : INT
+    last_error : TEXT
+    * created_at : TIMESTAMPTZ
+    * updated_at : TIMESTAMPTZ
+    sent_at : TIMESTAMPTZ
+    .. UNIQUE (event_id, channel); attempts bounded by paylink.notifications.max-attempts (V67) ..
   }
 }
 
@@ -365,7 +394,7 @@ payment ||--o| idempotency_record
 payment ||--o| refund_request
 payment ||--o{ retry_task
 fee_rule ||--o{ fee_tier
-message_template ||--o{ notification
+notification_template ||--o{ notification_delivery : "code + channel"
 settlement_file ||--o{ settlement_record
 settlement_file ||--o{ reconciliation_difference
 
