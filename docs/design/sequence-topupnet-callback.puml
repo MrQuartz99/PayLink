@@ -1,0 +1,94 @@
+@startuml sequence-topupnet-callback
+' PayLink - Sequence Diagram: TopUpNet asynchronous callback (FR-14 / HC6)
+' Participants and behaviour follow the current integration and payments implementation.
+
+title PayLink - TopUpNet Callback and Duplicate Delivery
+
+autonumber
+hide footbox
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+
+participant "PaymentOrchestrator" as Orchestrator
+participant "TopUpNetBillerGateway" as Adapter
+participant "TopUpNet (external biller)" as TopUpNet
+participant "TopUpNetCallbackController" as Controller
+participant "TopUpNetCallbackService" as CallbackService
+database "integration.biller_callback\n(unique event_id)" as CallbackTable
+participant "ApplicationEventPublisher" as EventPublisher
+participant "BillerResultEventListener" as ResultListener
+participant "PaymentService" as PaymentService
+participant "WalletService" as WalletService
+
+== Initial asynchronous submission ==
+Orchestrator -> Adapter: pay(BillPaymentRequest)
+Adapter -> TopUpNet: POST /v1/topups\n(paymentRef, amount, callbackUrl)
+TopUpNet --> Adapter: 202 ACCEPTED + billerReference
+Adapter --> Orchestrator: ACCEPTED_PENDING
+note over Orchestrator,WalletService
+  Payment remains SENT_TO_BILLER.
+  Its wallet hold remains active while TopUpNet processes the request.
+end note
+
+... Later, when the biller has a final result ...
+
+== Callback authentication ==
+TopUpNet -> Controller: POST /api/v1/callbacks/topupnet\n(raw JSON body, X-TopUpNet-Timestamp, X-TopUpNet-Signature)
+Controller -> Controller: Check timestamp is within configured PT5M window
+Controller -> Controller: HMAC-SHA256(timestamp + "." + rawBody)
+Controller -> Controller: Constant-time MessageDigest.isEqual comparison
+
+alt Invalid, stale or missing signature
+  Controller --> TopUpNet: 401 INVALID_CALLBACK_SIGNATURE
+  note over Controller,CallbackTable
+    No callback row is inserted and no result event is published.
+  end note
+else Signature is valid
+  Controller -> Controller: Deserialize TopUpNetCallbackPayload
+  Controller -> CallbackService: accept(payload)
+  CallbackService -> CallbackTable: INSERT callback row\nON CONFLICT (event_id) DO NOTHING
+
+  alt New event id inserted
+    CallbackTable --> CallbackService: inserted event_id
+    CallbackService -> CallbackService: Map SUCCESS to CONFIRMED\nMap FAILED to REFUSED
+    CallbackService -> EventPublisher: publish BillerResultReceived
+    EventPublisher -> ResultListener: BillerResultReceived(paymentRef, outcome, ...)
+    ResultListener -> PaymentService: onBillerResult(paymentRef, outcome, ...)
+
+    alt Outcome is CONFIRMED
+      PaymentService -> Orchestrator: Apply CONFIRMED result
+      Orchestrator -> WalletService: capture(holdId)
+      note over PaymentService,WalletService
+        Payment becomes COMPLETED; fee and agent commission are recorded.
+        Any pending retry task is cancelled.
+      end note
+    else Outcome is REFUSED
+      PaymentService -> Orchestrator: Apply REFUSED result
+      Orchestrator -> WalletService: release(holdId)
+      note over PaymentService,WalletService
+        Payment becomes FAILED, then REFUNDED after the hold is released.
+        Any pending retry task is cancelled.
+      end note
+    end
+    CallbackService --> Controller: CallbackResult(PROCESSED)
+    Controller --> TopUpNet: 200 { received: true, status: PROCESSED }
+
+  else Duplicate event id for the same payment
+    CallbackTable --> CallbackService: No row inserted; existing paymentRef matches
+    CallbackService --> Controller: CallbackResult(DUPLICATE_IGNORED)
+    Controller --> TopUpNet: 200 { received: true, status: DUPLICATE_IGNORED }
+    note over CallbackService,ResultListener
+      No second BillerResultReceived event is published.
+    end note
+
+  else Event id was reused for a different payment
+    CallbackTable --> CallbackService: No row inserted; existing paymentRef differs
+    CallbackService --> Controller: ConflictException(CALLBACK_EVENT_ID_CONFLICT)
+    Controller --> TopUpNet: 409 Conflict
+    note over CallbackService,ResultListener
+      No result event is published for the conflicting callback.
+    end note
+  end
+end
+
+@enduml
