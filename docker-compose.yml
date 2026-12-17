@@ -1,7 +1,7 @@
 # PayLink local stack.
-# Phase 2: PostgreSQL, RabbitMQ, four mock billers and the Spring Boot backend.
+# Phase 2: PostgreSQL, RabbitMQ, four mock billers, Spring Boot API and React frontend.
 #
-#   docker compose up -d --build      # build and start the database, broker and backend
+#   docker compose up -d --build      # build and start the complete local stack
 #   docker compose up -d postgres rabbitmq mock-billers  # start local dependencies for IDE development
 #   docker compose down               # stop (data is kept in the volume)
 #   docker compose down -v            # stop and wipe the database
@@ -96,6 +96,23 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: paylink-frontend
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-5173}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
 
 volumes:
   pgdata:
