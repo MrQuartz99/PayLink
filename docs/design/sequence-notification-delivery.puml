@@ -1,0 +1,84 @@
+@startuml sequence-notification-delivery
+' PayLink - Sequence Diagram: Notification delivery (FR-22, FR-23, NFR-3, HC-5)
+' Matches notifications.application.NotificationOutboxWriter, NotificationOutboxRelay,
+' RabbitOutboxMessageTransport / DirectOutboxMessageTransport, RabbitNotificationListener,
+' NotificationDispatcher and NotificationReadService / NotificationController.
+
+title PayLink - Sequence Diagram: Notification delivery and customer inbox (FR-22, FR-23)
+
+autonumber
+hide footbox
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+
+actor "Customer" as Customer
+participant "PaymentOrchestrator\n<<payments transaction>>" as Payments
+participant "ApplicationEventPublisher\n<<Spring Events>>" as Events
+participant "NotificationOutboxWriter\n<<EventListener>>" as Writer
+database "notification_outbox\n(same DB transaction)" as Outbox
+participant "NotificationOutboxRelay\n<<@Scheduled poll>>" as Relay
+participant "OutboxMessageTransport\nRabbit (broker enabled)\nDirect (otherwise)" as Transport
+participant "RabbitNotificationListener" as Listener
+participant "NotificationDispatcher" as Dispatcher
+participant "NotificationTemplate /\nTemplateRenderer" as Templates
+participant "NotificationDelivery\n<<aggregate>>" as Delivery
+database "notification_delivery" as DeliveryTable
+participant "SmsSender / PushSender\n<<provider port>>" as Provider
+participant "NotificationReadService" as ReadService
+participant "NotificationController\nGET /api/v1/notifications" as Controller
+
+== Event capture (inside the payment transaction) ==
+Payments -> Events: publish PaymentCompleted / PaymentFailed / RefundCompleted / TopUpCompleted
+Events -> Writer: on(event)
+note right of Writer
+  Runs synchronously inside the originating transaction.
+  Never calls a provider or the broker. Capture errors are logged
+  and swallowed so a notification problem cannot roll back a payment.
+end note
+Writer -> Outbox: INSERT PENDING row (event_id unique, correlation_id = payment reference)
+Payments -> Payments: COMMIT (payment and outbox row together)
+
+== Asynchronous relay ==
+loop every paylink.notifications.outbox-poll-interval (PT2S)
+  Relay -> Outbox: read PENDING batch (outbox-batch-size)
+  Relay -> Transport: dispatch(message)
+  alt broker enabled
+    Transport -> Listener: publish JSON message (RabbitMQ queue)
+    Listener -> Dispatcher: handle(decoded message)
+  else direct dispatch
+    Transport -> Dispatcher: handle(message)
+  end
+  Relay -> Outbox: mark PUBLISHED (or FAILED if the payload cannot be decoded)
+end
+
+== Per-channel delivery (SMS and PUSH) ==
+Dispatcher -> DeliveryTable: find by event_id + channel
+alt no record yet
+  Dispatcher -> Templates: render template for code + channel with variables
+  Dispatcher -> Delivery: pending(...) and save
+end
+loop while delivery.canAttempt(paylink.notifications.max-attempts)
+  Dispatcher -> Provider: send(recipient, body)
+  alt provider accepted
+    Provider --> Dispatcher: ok
+    Dispatcher -> Delivery: recordSuccess()
+    Delivery -> DeliveryTable: status DELIVERED, sent_at set
+  else provider failed
+    Provider --> Dispatcher: error
+    Dispatcher -> Delivery: recordAttemptFailure(error, maxAttempts)
+    alt attempts left
+      Delivery -> DeliveryTable: status RETRYING
+    else attempts exhausted (HC-5)
+      Delivery -> DeliveryTable: status UNDELIVERED (terminal, no further retry)
+    end
+  end
+end
+
+== Customer inbox (read path) ==
+Customer -> Controller: GET /api/v1/notifications?channel=SMS|PUSH&page&size
+Controller -> ReadService: listForCustomer(customerId, channel, page, size)
+ReadService -> DeliveryTable: customer_id, newest first, size capped at inbox-max-page-size
+DeliveryTable --> ReadService: page of NotificationDelivery
+ReadService --> Controller: page
+Controller --> Customer: NotificationDto list\n(no recipient phone, no provider error)
+@enduml
