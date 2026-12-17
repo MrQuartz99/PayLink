@@ -42,6 +42,24 @@ public class InputFieldEntity {
 
     protected InputFieldEntity() {}
 
+    /** New input field row; {@code position} is the admin-supplied list index + 1 (plan F9). */
+    public InputFieldEntity(
+            UUID id,
+            BillerServiceEntity service,
+            String name,
+            String label,
+            String pattern,
+            boolean required,
+            int position) {
+        this.id = id;
+        this.service = service;
+        this.name = name;
+        this.label = label;
+        this.pattern = pattern;
+        this.required = required;
+        this.position = position;
+    }
+
     public UUID getId() {
         return id;
     }

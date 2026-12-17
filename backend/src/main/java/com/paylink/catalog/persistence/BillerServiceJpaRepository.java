@@ -32,4 +32,15 @@ public interface BillerServiceJpaRepository extends JpaRepository<BillerServiceE
             where s.id = :serviceId
             """)
     Optional<BillerServiceEntity> findWithFieldsById(@Param("serviceId") UUID serviceId);
+
+    Optional<BillerServiceEntity> findByBillerIdAndCode(UUID billerId, String code);
+
+    /** Service counts per biller (all services, active or not) for the admin list rows. */
+    @Query(
+            """
+            select s.biller.id, count(s) from BillerServiceEntity s
+            where s.biller.id in :billerIds
+            group by s.biller.id
+            """)
+    List<Object[]> countByBillerIds(@Param("billerIds") Collection<UUID> billerIds);
 }

@@ -107,6 +107,7 @@ package "catalog" {
     * name : VARCHAR(80)
     * category : VARCHAR(15)  ' ELECTRICITY | WATER | MOBILE_TOPUP | INTERNET
     * active : BOOLEAN
+    * updated_at : TIMESTAMPTZ  ' V10: last admin change (AdminBillerDetailDto.updatedAt)
   }
 
   entity biller_service {
@@ -117,6 +118,7 @@ package "catalog" {
     * min_amount : NUMERIC(19,2)
     * max_amount : NUMERIC(19,2)
     * active : BOOLEAN
+    * updated_at : TIMESTAMPTZ  ' V10: last admin change
   }
 
   entity service_input_field {
