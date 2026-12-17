@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/shared/api/client'
 import type { PageResponse, PaymentStatus } from '@/shared/api/types/common'
 import type {
@@ -35,6 +35,7 @@ export function useInquireBill() {
   return useMutation({
     mutationFn: (payload: InquiryRequest) =>
       apiClient.post<BillInquiryResponse>('/payments/inquiries', payload),
+    meta: { inlineErrors: true },
   })
 }
 
@@ -43,9 +44,11 @@ export function usePayBill() {
   return useMutation({
     mutationFn: ({ payload, idempotencyKey }: { payload: PayRequest; idempotencyKey: string }) =>
       apiClient.post<PaymentResultDto>('/payments', payload, { idempotencyKey }),
+    meta: { inlineErrors: true },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: PAYMENTS_QUERY_KEYS.all })
-      void queryClient.invalidateQueries({ queryKey: ['wallet'] })
+      void queryClient.invalidateQueries({ queryKey: ['accounts', 'wallet'] })
+      void queryClient.invalidateQueries({ queryKey: ['accounts', 'ledger'] })
     },
   })
 }
@@ -57,6 +60,7 @@ export function useMyPayments(page: number, size = 20) {
       apiClient.get<PageResponse<PaymentSummaryDto>>(`/payments?page=${page}&size=${size}`, {
         signal,
       }),
+    placeholderData: keepPreviousData,
   })
 }
 
@@ -77,6 +81,7 @@ export function useRequestRefund(ref: string) {
         `/payments/${encodeURIComponent(ref)}/refunds`,
         payload,
       ),
+    meta: { inlineErrors: true },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: PAYMENTS_QUERY_KEYS.detail(ref) })
       void queryClient.invalidateQueries({ queryKey: PAYMENTS_QUERY_KEYS.all })
@@ -99,6 +104,7 @@ export function useSupportPayments(filters: SupportPaymentSearchFilters) {
         { signal },
       )
     },
+    placeholderData: keepPreviousData,
   })
 }
 
@@ -121,11 +127,15 @@ export function useApproveRefund() {
         `/support/payments/${encodeURIComponent(ref)}/refunds/approve`,
         { reason },
       ),
+    meta: { inlineErrors: true },
     onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({
         queryKey: PAYMENTS_QUERY_KEYS.supportDetail(variables.ref),
       })
       void queryClient.invalidateQueries({ queryKey: PAYMENTS_QUERY_KEYS.all })
+      void queryClient.invalidateQueries({ queryKey: ['accounts', 'wallet'] })
+      void queryClient.invalidateQueries({ queryKey: ['accounts', 'ledger'] })
+      void queryClient.invalidateQueries({ queryKey: ['audit'] })
     },
   })
 }
@@ -138,11 +148,13 @@ export function useDeclineRefund() {
         `/support/payments/${encodeURIComponent(ref)}/refunds/decline`,
         { reason },
       ),
+    meta: { inlineErrors: true },
     onSuccess: (_data, variables) => {
       void queryClient.invalidateQueries({
         queryKey: PAYMENTS_QUERY_KEYS.supportDetail(variables.ref),
       })
       void queryClient.invalidateQueries({ queryKey: PAYMENTS_QUERY_KEYS.all })
+      void queryClient.invalidateQueries({ queryKey: ['audit'] })
     },
   })
 }

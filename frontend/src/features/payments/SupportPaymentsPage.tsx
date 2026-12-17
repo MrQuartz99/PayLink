@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Check, Eye, FileSearch, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -34,6 +34,11 @@ import { StatusBadge } from '@/shared/components/StatusBadge'
 
 type StatusFilter = '' | PaymentStatus
 
+const DATE_FORMAT = new Intl.DateTimeFormat('en-GB', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+})
+
 const STATUS_OPTIONS: Array<{ value: StatusFilter; label: string }> = [
   { value: '', label: 'All' },
   { value: 'COMPLETED', label: 'Completed' },
@@ -45,16 +50,26 @@ const STATUS_OPTIONS: Array<{ value: StatusFilter; label: string }> = [
 
 export function SupportPaymentsPage() {
   const [reference, setReference] = useState('')
+  const [debouncedReference, setDebouncedReference] = useState('')
   const [status, setStatus] = useState<StatusFilter>('')
   const [billerCode, setBillerCode] = useState('')
+  const [debouncedBillerCode, setDebouncedBillerCode] = useState('')
   const [page, setPage] = useState(0)
   const [selectedRef, setSelectedRef] = useState<string | null>(null)
   const [decisionMode, setDecisionMode] = useState<'approve' | 'decline' | null>(null)
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedReference(reference.trim())
+      setDebouncedBillerCode(billerCode.trim())
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [reference, billerCode])
+
   const { data, isLoading, isError, error, refetch } = useSupportPayments({
-    reference,
+    reference: debouncedReference,
     status,
-    billerCode,
+    billerCode: debouncedBillerCode,
     page,
     size: 20,
   })
@@ -81,8 +96,10 @@ export function SupportPaymentsPage() {
 
   function clearFilters() {
     setReference('')
+    setDebouncedReference('')
     setStatus('')
     setBillerCode('')
+    setDebouncedBillerCode('')
     setPage(0)
   }
 
@@ -138,13 +155,13 @@ export function SupportPaymentsPage() {
         header: 'Created',
         cell: ({ row }) => (
           <span className="text-xs text-muted-foreground tabular-nums">
-            {new Date(row.original.createdAt).toLocaleString()}
+            {DATE_FORMAT.format(new Date(row.original.createdAt))}
           </span>
         ),
       },
       {
         id: 'actions',
-        header: '',
+        header: () => <span className="sr-only">Actions</span>,
         meta: { numeric: true },
         cell: ({ row }) => (
           <Button

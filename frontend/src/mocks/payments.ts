@@ -29,14 +29,16 @@ const mockInquiries = new Map<
   }
 >()
 
+const SEEDED_PENDING_REFUND_REF = MOCK_PAYMENTS[0]?.reference ?? 'PAY-20261207-0001'
+
 const mockPayments: PaymentSummaryDto[] = MOCK_PAYMENTS.map((p) => ({
   ...p,
-  refundStatus: p.reference === 'PAY-2026-0001' ? 'PENDING' : null,
+  refundStatus: p.reference === SEEDED_PENDING_REFUND_REF ? 'PENDING' : null,
 }))
 
 const mockRefunds = new Map<string, RefundRequestDto>([
   [
-    'PAY-2026-0001',
+    SEEDED_PENDING_REFUND_REF,
     {
       id: '99999999-0000-4000-8000-000000000001',
       paymentId: MOCK_PAYMENTS[0]?.id ?? crypto.randomUUID(),

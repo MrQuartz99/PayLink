@@ -17,6 +17,11 @@ import { StatusBadge } from '@/shared/components/StatusBadge'
 
 type StatusFilter = 'ALL' | PaymentStatus
 
+const DATE_FORMAT = new Intl.DateTimeFormat('en-GB', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+})
+
 const STATUS_FILTERS: Array<{ value: StatusFilter; label: string }> = [
   { value: 'ALL', label: 'All' },
   { value: 'COMPLETED', label: 'Completed' },
@@ -68,7 +73,7 @@ export function PaymentsPage() {
         header: 'Date',
         cell: ({ row }) => (
           <span className="text-sm text-muted-foreground tabular-nums">
-            {new Date(row.original.createdAt).toLocaleString()}
+            {DATE_FORMAT.format(new Date(row.original.createdAt))}
           </span>
         ),
       },
@@ -92,12 +97,13 @@ export function PaymentsPage() {
       },
       {
         id: 'actions',
-        header: '',
+        header: () => <span className="sr-only">Actions</span>,
         meta: { numeric: true },
         cell: ({ row }) => (
           <Button
             variant="ghost"
             size="sm"
+            nativeButton={false}
             render={<Link to={`/payments/${encodeURIComponent(row.original.reference)}`} />}
           >
             Details
@@ -109,13 +115,15 @@ export function PaymentsPage() {
     [],
   )
 
+  const isFiltered = Boolean(search.trim()) || statusFilter !== 'ALL'
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="My payments"
         description="Track bill payment statuses, inspect transition timelines, and request refunds."
         actions={
-          <Button render={<Link to="/billers" />}>
+          <Button nativeButton={false} render={<Link to="/billers" />}>
             <Plus className="mr-1.5 size-4" aria-hidden="true" />
             Pay a bill
           </Button>
@@ -160,7 +168,7 @@ export function PaymentsPage() {
           data={filteredItems}
           isLoading={isLoading}
           pagination={
-            data
+            !isFiltered && data
               ? { page: data.page, size: data.size, total: data.total }
               : undefined
           }
@@ -178,7 +186,9 @@ export function PaymentsPage() {
               }
               action={
                 items.length === 0 ? (
-                  <Button render={<Link to="/billers" />}>Browse billers</Button>
+                  <Button nativeButton={false} render={<Link to="/billers" />}>
+                    Browse billers
+                  </Button>
                 ) : (
                   <Button
                     type="button"

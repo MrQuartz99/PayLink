@@ -18,6 +18,11 @@ import { Money } from '@/shared/components/Money'
 import { PageHeader } from '@/shared/components/PageHeader'
 import { StatusBadge } from '@/shared/components/StatusBadge'
 
+const DATE_FORMAT = new Intl.DateTimeFormat('en-GB', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+})
+
 export function PaymentDetailPage() {
   const { ref } = useParams()
   const paymentRef = ref ?? ''
@@ -64,7 +69,11 @@ export function PaymentDetailPage() {
         icon={FileText}
         title="Payment not found"
         description="We could not find a payment matching this reference."
-        action={<Button render={<Link to="/payments" />}>Back to payments</Button>}
+        action={
+          <Button nativeButton={false} render={<Link to="/payments" />}>
+            Back to payments
+          </Button>
+        }
       />
     )
   }
@@ -115,7 +124,7 @@ export function PaymentDetailPage() {
           <div>
             <CardTitle>Payment summary</CardTitle>
             <CardDescription>
-              Created {new Date(payment.createdAt).toLocaleString()}
+              Created {DATE_FORMAT.format(new Date(payment.createdAt))}
             </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -163,9 +172,9 @@ export function PaymentDetailPage() {
               </p>
             )}
             <p className="text-xs text-muted-foreground tabular-nums">
-              Requested {new Date(refundRequest.requestedAt).toLocaleString()}
+              Requested {DATE_FORMAT.format(new Date(refundRequest.requestedAt))}
               {refundRequest.reviewedAt
-                ? ` · Reviewed ${new Date(refundRequest.reviewedAt).toLocaleString()}`
+                ? ` · Reviewed ${DATE_FORMAT.format(new Date(refundRequest.reviewedAt))}`
                 : ''}
             </p>
           </CardContent>

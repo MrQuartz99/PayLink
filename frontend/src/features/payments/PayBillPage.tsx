@@ -23,6 +23,7 @@ import { BillerIcon } from '@/shared/components/BillerIcon'
 import { CopyableId } from '@/shared/components/CopyableId'
 import { EmptyState } from '@/shared/components/EmptyState'
 import { ErrorState } from '@/shared/components/ErrorState'
+import { IconCircle } from '@/shared/components/IconCircle'
 import { LoadingState } from '@/shared/components/LoadingState'
 import { Money } from '@/shared/components/Money'
 import { PageHeader } from '@/shared/components/PageHeader'
@@ -105,10 +106,23 @@ export function PayBillPage() {
         serviceId: match.service.id,
         inputs: cleaned,
       })
+      payMutation.reset()
       setInquiry(response)
       setIdempotencyKey(apiClient.newIdempotencyKey())
       setStep('review')
     } catch (err) {
+      if (err instanceof ApiError && err.errors) {
+        const mapped: Record<string, string> = {}
+        for (const item of err.errors) {
+          const fieldKey = item.field.startsWith('inputs.')
+            ? item.field.slice('inputs.'.length)
+            : item.field
+          mapped[fieldKey] = item.message
+        }
+        if (Object.keys(mapped).length > 0) {
+          setFieldErrors(mapped)
+        }
+      }
       const message = err instanceof ApiError ? err.message : 'Could not fetch bill details'
       toast.error(message)
     }
@@ -176,7 +190,9 @@ export function PayBillPage() {
           title="Service not available"
           description="This biller service was not found or is currently disabled."
           action={
-            <Button render={<Link to="/billers" />}>Browse active billers</Button>
+            <Button nativeButton={false} render={<Link to="/billers" />}>
+              Browse active billers
+            </Button>
           }
         />
       </div>
@@ -222,7 +238,9 @@ export function PayBillPage() {
       {step === 'details' && (
         <Card>
           <CardHeader className="flex flex-row items-center gap-3">
-            <BillerIcon category={biller.category} />
+            <IconCircle>
+              <BillerIcon category={biller.category} />
+            </IconCircle>
             <div>
               <CardTitle>{service.name}</CardTitle>
               <CardDescription>
@@ -267,7 +285,7 @@ export function PayBillPage() {
               )}
 
               <div className="flex items-center justify-between gap-3 pt-2">
-                <Button type="button" variant="outline" render={<Link to="/billers" />}>
+                <Button variant="outline" nativeButton={false} render={<Link to="/billers" />}>
                   <ArrowLeft className="mr-1.5 size-4" aria-hidden="true" />
                   Back
                 </Button>
@@ -283,7 +301,9 @@ export function PayBillPage() {
       {step === 'review' && inquiry && (
         <Card>
           <CardHeader className="flex flex-row items-center gap-3">
-            <BillerIcon category={biller.category} />
+            <IconCircle>
+              <BillerIcon category={biller.category} />
+            </IconCircle>
             <div>
               <CardTitle>Review your payment</CardTitle>
               <CardDescription>
@@ -326,7 +346,10 @@ export function PayBillPage() {
                 type="button"
                 variant="outline"
                 disabled={payMutation.isPending}
-                onClick={() => setStep('details')}
+                onClick={() => {
+                  payMutation.reset()
+                  setStep('details')
+                }}
               >
                 <ArrowLeft className="mr-1.5 size-4" aria-hidden="true" />
                 Edit details
@@ -399,7 +422,10 @@ export function PayBillPage() {
             )}
 
             <div className="flex flex-wrap justify-center gap-3 pt-2">
-              <Button render={<Link to={`/payments/${encodeURIComponent(result.reference)}`} />}>
+              <Button
+                nativeButton={false}
+                render={<Link to={`/payments/${encodeURIComponent(result.reference)}`} />}
+              >
                 View receipt &amp; timeline
               </Button>
               <Button type="button" variant="outline" onClick={startOver}>
