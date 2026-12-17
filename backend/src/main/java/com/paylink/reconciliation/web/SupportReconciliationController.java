@@ -96,12 +96,13 @@ public class SupportReconciliationController {
                             + " against PayLink payments, and records discrepancies without"
                             + " mutating payment state (FR-26, Hard Case 7).")
     @ApiResponse(responseCode = "200", description = "Reconciliation report generated")
-    @ApiResponse(responseCode = "400", description = "Invalid CSV or parameters")
+    @ApiResponse(responseCode = "400", description = "Missing or malformed request parameters")
     @ApiResponse(responseCode = "401", description = "Authentication required")
     @ApiResponse(responseCode = "403", description = "SUPPORT or ADMIN role required")
     @ApiResponse(
             responseCode = "409",
             description = "Settlement file already reconciled for this biller and business date")
+    @ApiResponse(responseCode = "422", description = "Invalid or empty settlement CSV")
     public ReconciliationReportView importSettlementCsv(
             Authentication authentication,
             @RequestParam String billerCode,

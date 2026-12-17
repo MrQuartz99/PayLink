@@ -172,7 +172,7 @@ class SupportReconciliationIntegrationTest {
     }
 
     @Test
-    void emptyCsvReturnsBadRequestAndWrongRoleIsRejected() throws Exception {
+    void emptyCsvReturns422AndWrongRoleIsRejected() throws Exception {
         mockMvc.perform(
                         multipart("/api/v1/support/reconciliation/import")
                                 .file(
@@ -181,7 +181,7 @@ class SupportReconciliationIntegrationTest {
                                 .param("billerCode", "ELECTROCO")
                                 .param("businessDate", "2026-12-08")
                                 .with(httpBasic("support", "demo")))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().is(422));
 
         mockMvc.perform(
                         get("/api/v1/support/reconciliation/reports")
