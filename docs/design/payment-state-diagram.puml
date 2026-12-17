@@ -1,7 +1,7 @@
 @startuml payment-state-diagram
-' PayLink - Payment State Diagram (Issue #9)
-' Source of truth: Student Brief sections 2.5-2.6, ADR-0001, and class-diagram.puml.
-' Use the exact eight PaymentStatus values defined by the architecture.
+' PayLink - Payment State Diagram (Issue #9, synced in Issue #40)
+' Source of truth: Student Brief sections 2.5-2.6, ADR-0001, and
+' com.paylink.payments.domain.PaymentState (sealed hierarchy + 8 state classes).
 
 title PayLink - Payment State Diagram
 
@@ -14,59 +14,63 @@ skinparam state {
   FontColor #212529
 }
 
-[*] --> INITIATED : payment created
+[*] --> INITIATED : Payment.initiate(...)
 
-INITIATED --> FUNDS_HELD : fraud checks pass\nand wallet has enough funds
-INITIATED --> REJECTED : fraud check fails\nor funds are insufficient
+INITIATED --> FUNDS_HELD : markFundsHeld(holdId)\n[fraud passes & WalletService.hold succeeds]
+INITIATED --> REJECTED : reject(reason)\n[fraud check fails or InsufficientFundsException]
 
-FUNDS_HELD --> SENT_TO_BILLER : payment request sent to biller
+FUNDS_HELD --> SENT_TO_BILLER : markSentToBiller()\n[committed before BillerGateway.pay HTTP call]
 
-SENT_TO_BILLER --> COMPLETED : biller confirms
-SENT_TO_BILLER --> FAILED : biller refuses
-SENT_TO_BILLER --> UNKNOWN : no answer within 10-second timeout
+SENT_TO_BILLER --> COMPLETED : confirm(billerRef)\n[CONFIRMED -> capture hold + FEE_INCOME + agent COMMISSION]
+SENT_TO_BILLER --> FAILED : fail(reason)\n[REFUSED -> publish PaymentFailed]
+SENT_TO_BILLER --> UNKNOWN : markUnknown(reason)\n[NO_ANSWER / 10s Resilience4j TimeLimiter -> schedule RetryTask]
 
-UNKNOWN --> COMPLETED : biller later confirms\n(callback / retry / settlement file)
-UNKNOWN --> FAILED : biller later refuses or\nreconciliation confirms no payment
+UNKNOWN --> COMPLETED : confirm(billerRef)\n[callback / RetryTaskWorker / settlement confirms]
+UNKNOWN --> FAILED : fail(reason)\n[callback / RetryTaskWorker / reconciliation refuses]
 
-FAILED --> REFUNDED : hold released to wallet
+FAILED --> REFUNDED : markRefunded(reason)\n[WalletService.release(holdId) + publish PaymentRefunded]
 
-' The three terminal business states lead to the UML final node.
+' The three terminal business states (PaymentState.isFinal() == true).
 COMPLETED --> [*]
 REJECTED --> [*]
 REFUNDED --> [*]
 
 note right of UNKNOWN
-  The payment remains UNKNOWN while the biller outcome
-  is unresolved. The held funds must remain held.
+  Held funds stay locked while outcome is UNKNOWN.
 
-  Re-query after 1, 5 and 15 minutes (up to 3 retries),
-  then wait for reconciliation.
+  RetryTaskWorker executes QueryBillerStatusCommand
+  at paylink.payments.retry-delays (1m, 5m, 15m; max 3),
+  then marks RetryTask EXHAUSTED for reconciliation.
 
-  Never refund automatically from UNKNOWN.
+  UNKNOWN -> REFUNDED is rejected by UnknownState
+  with IllegalTransitionException (never auto-refunded).
 end note
 
 note right of FAILED
-  FAILED is not a final state in this lifecycle.
-  The hold must be released to the wallet first;
-  only then does the payment enter REFUNDED.
+  FAILED is non-final.
+  PaymentOrchestrator releases the hold via
+  WalletService.release(holdId) and transitions
+  FAILED -> REFUNDED in the same settlement transaction.
 end note
 
 note bottom of COMPLETED
-  Final payment state.
-  A customer-requested refund of a COMPLETED payment
-  is a separate RefundRequest (FR-27 / ADR-0001)
-  and does not change this Payment status.
+  Final state (CompletedState.isFinal() == true).
+  An FR-27 customer refund is a separate RefundRequest
+  managed by RefundService (ADR-0001 decision 4)
+  and never changes Payment.status from COMPLETED.
 end note
 
 note bottom of REJECTED
-  Final payment state.
-  Funds were not held, so no refund transition applies.
+  Final state (RejectedState.isFinal() == true).
+  No hold was placed (InsufficientFundsException rolls back
+  the hold tx and persists REJECTED in a fresh tx).
 end note
 
 note bottom of REFUNDED
-  Final payment state for a failed payment whose hold
-  has been released to the wallet.
-  This is not the FR-27 refund of a COMPLETED payment.
+  Final state (RefundedState.isFinal() == true).
+  Every allowed transition appends a PaymentEvent row
+  in payments.payment_event; illegal transitions throw
+  IllegalTransitionException with zero side effects.
 end note
 
 @enduml

@@ -1,6 +1,8 @@
 package com.paylink.shared.security;
 
+import java.time.Duration;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -40,11 +42,16 @@ public class SecurityConfig {
 
     /**
      * Delegating encoder (plan E3): new hashes are stored as {@code {bcrypt}$2a$10$...}, and the
-     * {@code {id}} prefix lets a future algorithm change without a data migration.
+     * {@code {id}} prefix lets a future algorithm change without a data migration. Wrapped in a
+     * bounded verified-credential cache so stateless HTTP Basic sustains NFR-2 (100 req/s) without
+     * re-running BCrypt on every request.
      */
     @Bean
-    public PasswordEncoder passwordEncoder() {
-        return PasswordEncoderFactories.createDelegatingPasswordEncoder();
+    public PasswordEncoder passwordEncoder(
+            @Value("${paylink.security.password-cache-ttl:PT5M}") Duration cacheTtl,
+            @Value("${paylink.security.password-cache-max-entries:10000}") int maxEntries) {
+        return new CachingPasswordEncoder(
+                PasswordEncoderFactories.createDelegatingPasswordEncoder(), cacheTtl, maxEntries);
     }
 
     @Bean
