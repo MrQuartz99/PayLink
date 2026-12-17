@@ -6,6 +6,7 @@ import com.paylink.accounts.domain.WalletRepository;
 import com.paylink.accounts.persistence.CustomerEntity;
 import com.paylink.accounts.persistence.CustomerJpaRepository;
 import com.paylink.audit.AdminActionPerformed;
+import com.paylink.shared.BusinessRuleException;
 import com.paylink.shared.NotFoundException;
 import java.time.Clock;
 import java.time.Instant;
@@ -88,5 +89,48 @@ public class CustomerApplicationService implements CustomerService {
                         customerId.toString(),
                         reason,
                         Instant.now(clock)));
+    }
+
+    @Override
+    @Transactional
+    public CustomerProfile block(UUID customerId, String reason, String actor, String actorRole) {
+        return setManualBlock(
+                customerId, MANUAL_BLOCK_UNTIL, "CUSTOMER_BLOCKED", reason, actor, actorRole);
+    }
+
+    @Override
+    @Transactional
+    public CustomerProfile unblock(UUID customerId, String reason, String actor, String actorRole) {
+        return setManualBlock(customerId, null, "CUSTOMER_UNBLOCKED", reason, actor, actorRole);
+    }
+
+    private CustomerProfile setManualBlock(
+            UUID customerId,
+            Instant blockedUntil,
+            String action,
+            String reason,
+            String actor,
+            String actorRole) {
+        Objects.requireNonNull(customerId, "customerId must not be null");
+        Objects.requireNonNull(actor, "actor must not be null");
+        Objects.requireNonNull(actorRole, "actorRole must not be null");
+        if (reason == null || reason.isBlank()) {
+            throw new BusinessRuleException("REASON_REQUIRED", "A non-blank reason is required");
+        }
+
+        int updated = customerRepository.updateBlockedUntil(customerId, blockedUntil);
+        if (updated == 0) {
+            throw new NotFoundException("CUSTOMER_NOT_FOUND", "Customer not found: " + customerId);
+        }
+        eventPublisher.publishEvent(
+                new AdminActionPerformed(
+                        actor,
+                        actorRole,
+                        action,
+                        "CUSTOMER",
+                        customerId.toString(),
+                        reason,
+                        Instant.now(clock)));
+        return profileOf(customerId);
     }
 }

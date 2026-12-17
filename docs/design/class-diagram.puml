@@ -154,10 +154,16 @@ package accounts {
 
   interface CustomerService <<public API>> {
     +profileOf(customerId : UUID) : CustomerProfile
+    +blockUntil(customerId : UUID, blockedUntil : Instant, reason : String) : void
+    +block(customerId : UUID, reason : String, actor : String, actorRole : String) : CustomerProfile
+    +unblock(customerId : UUID, reason : String, actor : String, actorRole : String) : CustomerProfile
   }
 
   class CustomerApplicationService <<application>> {
     +profileOf(customerId : UUID) : CustomerProfile
+    +blockUntil(customerId : UUID, blockedUntil : Instant, reason : String) : void
+    +block(customerId : UUID, reason : String, actor : String, actorRole : String) : CustomerProfile
+    +unblock(customerId : UUID, reason : String, actor : String, actorRole : String) : CustomerProfile
   }
 
   class CustomerRegistration <<application>> {
@@ -216,6 +222,11 @@ package accounts {
     +verify(id : UUID, request : VerificationRequest) : CustomerSummaryDto
   }
 
+  class SupportCustomersController <<web>> {
+    +block(authentication : Authentication, customerId : UUID, request : CustomerBlockRequest) : CustomerBlockStatusDto
+    +unblock(authentication : Authentication, customerId : UUID, request : CustomerBlockRequest) : CustomerBlockStatusDto
+  }
+
   enum VerificationLevel {
     BASIC
     VERIFIED
@@ -264,6 +275,7 @@ package accounts {
   WalletController ..> WalletReadService
   AdminCustomersController ..> CustomerAdminService
   AdminCustomersController ..> CustomerVerification
+  SupportCustomersController ..> CustomerService : FR-21 block / unblock
   DemoDataSeeder ..> WalletOpening : demo wallets
   AccountUserDetailsService ..> UserAccount : loads login by username
   Customer --> VerificationLevel
@@ -588,14 +600,47 @@ package fees {
   class Promotion {
     +id : UUID
     +billerId : UUID
+    +name : String
     +startsAt : Instant
     +endsAt : Instant
+    +active : boolean
     +isActive(at : Instant) : boolean
   }
   enum FeeType {
     FIXED
     PERCENTAGE
     TIERED
+  }
+
+  interface FeeRuleRepository <<domain port>> {
+    +findActiveByServiceId(serviceId : UUID) : Optional<FeeRule>
+    +findAllRules() : List<FeeRule>
+    +findRuleById(id : UUID) : Optional<FeeRule>
+    +findRuleByServiceId(serviceId : UUID) : Optional<FeeRule>
+    +save(rule : FeeRule) : FeeRule
+  }
+  interface PromotionRepository <<domain port>> {
+    +findActiveByBillerId(billerId : UUID) : List<Promotion>
+    +findAllPromotions() : List<Promotion>
+    +findPromotionById(id : UUID) : Optional<Promotion>
+    +save(promotion : Promotion) : Promotion
+  }
+
+  class FeeAdminService <<application>> {
+    +listFeeRules() : List<FeeRuleView>
+    +listPromotions() : List<Promotion>
+    +createFeeRule(command : FeeRuleCommand, actor : String, actorRole : String) : FeeRuleView
+    +updateFeeRule(id : UUID, command : FeeRuleCommand, actor : String, actorRole : String) : FeeRuleView
+    +createPromotion(command : PromotionCommand, actor : String, actorRole : String) : Promotion
+    +updatePromotion(id : UUID, command : PromotionCommand, actor : String, actorRole : String) : Promotion
+  }
+
+  class AdminFeesController <<web>> {
+    +list() : FeeCatalogDto
+    +createFeeRule(authentication : Authentication, request : FeeRuleRequest) : ResponseEntity<FeeRuleDto>
+    +updateFeeRule(authentication : Authentication, id : UUID, request : FeeRuleRequest) : FeeRuleDto
+    +createPromotion(authentication : Authentication, request : PromotionRequest) : ResponseEntity<PromotionDto>
+    +updatePromotion(authentication : Authentication, id : UUID, request : PromotionRequest) : PromotionDto
   }
 
   FeeStrategy <|.. FixedFeeStrategy
@@ -606,6 +651,10 @@ package fees {
   FeeRule --> FeeType
   FeeRule "1" *-- "0..*" FeeTier
   FeeService ..> FeeStrategy : builds from FeeRule
+  FeeAdminService ..> FeeRuleRepository
+  FeeAdminService ..> PromotionRepository
+  FeeAdminService ..> CatalogService : validates service / biller
+  AdminFeesController ..> FeeAdminService
 }
 
 ' ===================== fraud (Chain of Responsibility) =====================
@@ -639,6 +688,33 @@ package fraud {
     +key : String
     +value : String
   }
+  class FraudPolicy <<domain>> {
+    +singlePaymentMin : Money
+    +singlePaymentMax : Money
+    +dailyLimitBasic : Money
+    +dailyLimitVerified : Money
+    +velocityWindowSeconds : int
+    +velocityMaxPayments : int
+    +velocityBlockMinutes : int
+    +fromSettings(settings : Map<String,String>, defaults : FraudPolicy) : FraudPolicy
+    +buildRuleChain() : FraudRule
+  }
+  interface FraudSettingRepository <<domain port>> {
+    +findAllSettings() : Map<String,String>
+    +saveSettings(settings : Map<String,String>, updatedAt : Instant) : void
+  }
+  class FraudAdminService <<application>> {
+    +getLimits() : FraudPolicy
+    +updateLimits(command : LimitsCommand, actor : String, actorRole : String) : FraudPolicy
+  }
+  class FraudPolicyCheckService <<application>> {
+    +check(request : FraudCheckRequest) : FraudResult
+    +velocityWindow() : Duration
+  }
+  class AdminLimitsController <<web>> {
+    +getLimits() : FraudLimitsDto
+    +updateLimits(authentication : Authentication, request : UpdateLimitsRequest) : FraudLimitsDto
+  }
 
   FraudRule <|-- BlockedAccountRule
   FraudRule <|-- SinglePaymentLimitRule
@@ -646,6 +722,11 @@ package fraud {
   FraudRule <|-- VelocityRule
   FraudRule o-- FraudRule : next
   FraudCheckService ..> FraudRule
+  FraudPolicyCheckService ..|> FraudCheckService
+  FraudPolicyCheckService ..> FraudPolicy : reads runtime settings
+  FraudAdminService ..> FraudSettingRepository
+  FraudAdminService ..> FraudPolicy : validates / persists
+  AdminLimitsController ..> FraudAdminService
 }
 
 ' ===================== notifications (Observer) =====================
@@ -800,4 +881,7 @@ PaymentOrchestrator ..> BillerResultReceived : listens
 PaymentNotificationListener ..> PaymentCompleted : listens
 ReconciliationService ..> PaymentService : onBillerResult
 VelocityRule ..> accounts.Customer : blocks for 10 min
+CustomerApplicationService ..> AdminActionPerformed : publishes CUSTOMER_BLOCKED / UNBLOCKED
+FeeAdminService ..> AdminActionPerformed : publishes fee / promotion changes
+FraudAdminService ..> AdminActionPerformed : publishes LIMITS_UPDATED
 @enduml
