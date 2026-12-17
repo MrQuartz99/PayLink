@@ -214,4 +214,90 @@ PAY-20261208-0099,ELC-TXN-992199,12345678902,420.00,EGP,SETTLED,2026-12-08T14:22
 
 ---
 
-## v2 Change Request
+## 9. API v2 Change Request (Phase 2)
+
+The Student Brief (section 2.4) requires three changes: field names change, amounts are sent in piasters, and every request is signed. It does not prescribe literal v2 field names or a signing format. The following wire contract is the project team's explicit implementation decision for HC-2/NFR-4; the adapter and mock must implement it consistently.
+
+### 9.1 Versioned endpoints
+
+- `POST {base-url}/v2/bills/inquire`
+- `POST {base-url}/v2/bills/pay`
+- `GET {base-url}/v2/bills/payments/{payment_reference}`
+
+### 9.2 Field mapping
+
+V2 uses snake_case names. Amounts are integer piaster strings to avoid decimal or floating-point serialization. `"35000"` represents EGP 350.00. The internal PayLink API continues to use `Money` in EGP; conversion happens only inside the ElectroCo adapter.
+
+**Inquiry request**
+
+```json
+{
+  "request_id": "INQ-20261208-0001",
+  "service_code": "ELECTRICITY_BILL",
+  "meter_id": "12345678901"
+}
+```
+
+**Inquiry response**
+
+```json
+{
+  "request_id": "INQ-20261208-0001",
+  "biller_reference": "ELC-INQ-884120",
+  "meter_id": "12345678901",
+  "customer_name": "Ahmed Mohamed Hassan",
+  "amount_due_piasters": "35000",
+  "billing_period": "2026-11",
+  "due_date": "2026-12-20"
+}
+```
+
+**Payment request**
+
+```json
+{
+  "payment_reference": "PAY-20261208-0001",
+  "service_code": "ELECTRICITY_BILL",
+  "meter_id": "12345678901",
+  "amount_piasters": "35000"
+}
+```
+
+**Payment/status response**
+
+```json
+{
+  "status": "CONFIRMED",
+  "payment_reference": "PAY-20261208-0001",
+  "biller_reference": "ELC-TXN-992041",
+  "amount_piasters": "35000",
+  "processed_at": "2026-12-08T10:15:02Z"
+}
+```
+
+Refusal responses use `status: "REFUSED"`, `payment_reference` when known, `error_code`, and `message`. Existing ElectroCo error codes remain stable; only their JSON field names change to snake_case.
+
+### 9.3 Request signing
+
+Every v2 HTTP request (POST and GET) carries:
+
+```http
+X-ElectroCo-Timestamp: 2026-12-08T10:15:02Z
+X-ElectroCo-Signature: sha256=<lowercase-hex-digest>
+```
+
+The signature is HMAC-SHA256 using `ELECTROCO_API_SECRET`. The UTF-8 canonical request is exactly:
+
+```text
+{timestamp}.{HTTP_METHOD}.{path}.{raw_body}
+```
+
+`path` is the request path relative to the biller base URL (including the `/v2/...` prefix); `HTTP_METHOD` is uppercase; `raw_body` is the exact UTF-8 request body bytes (empty for GET). The receiver compares signatures in constant time and rejects missing, invalid, or stale timestamps. The mock's timestamp window defaults to five minutes (`ELECTROCO_REQUEST_TIMESTAMP_WINDOW_MS`).
+
+### 9.4 Configuration
+
+- Backend setting: `paylink.integration.billers.electroco.api-secret`.
+- Environment variable: `ELECTROCO_API_SECRET`.
+- Local-only fallback: `local-dev-secret`; never use this fallback outside local development.
+
+The v1 section above remains as a historical reference while clients migrate. The mock temporarily supports both versions; the production adapter is migrated to v2 in its own PR.

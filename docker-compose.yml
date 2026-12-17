@@ -50,6 +50,7 @@ services:
     environment:
       PORT: 9090
       TOPUPNET_CALLBACK_SECRET: ${TOPUPNET_CALLBACK_SECRET:-local-dev-secret}
+      ELECTROCO_API_SECRET: ${ELECTROCO_API_SECRET:-local-dev-secret}
     ports:
       - "${MOCK_BILLERS_PORT:-9090}:9090"
     healthcheck:
@@ -81,6 +82,7 @@ services:
       NOTIFICATIONS_BROKER_ENABLED: "true"
       PAYLINK_DEMO_PASSWORD: ${PAYLINK_DEMO_PASSWORD:-demo}
       ELECTROCO_BILLER_URL: http://mock-billers:9090/electroco
+      ELECTROCO_API_SECRET: ${ELECTROCO_API_SECRET:-local-dev-secret}
       AQUACO_BILLER_URL: http://mock-billers:9090/aquaco
       TOPUPNET_BILLER_URL: http://mock-billers:9090/topupnet
       TOPUPNET_CALLBACK_URL: http://backend:8080/api/v1/callbacks/topupnet
