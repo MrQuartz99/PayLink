@@ -1,23 +1,37 @@
-import type { Money } from '@/shared/api/types/common'
+/** Why a settlement record and a PayLink payment did not agree (FR-26, HC-7). */
+export type DifferenceType =
+  | 'MISSING_IN_PAYLINK'
+  | 'MISSING_IN_SETTLEMENT'
+  | 'STATUS_MISMATCH'
+  | 'AMOUNT_MISMATCH'
 
-// draft, owner D (FR-26, HC-7)
-export interface ReconciliationMismatchDto {
+export type ReportStatus = 'MATCHED' | 'DISCREPANCIES_FOUND'
+
+/** BigDecimal amounts arrive as JSON numbers; format them with String() before display. */
+export interface ReconciliationDifferenceDto {
   id: string
-  paymentRef: string
-  billerCode: string
-  billerStatus: string
-  paylinkStatus: string
-  billerAmount: Money
-  paylinkAmount: Money
-  mismatchType: 'STATUS_MISMATCH' | 'AMOUNT_MISMATCH' | 'MISSING_IN_PAYLINK'
+  paymentRef: string | null
+  billerReference: string | null
+  differenceType: DifferenceType
+  paylinkStatus: string | null
+  billerStatus: string | null
+  paylinkAmount: string | number | null
+  billerAmount: string | number | null
+  currency: string | null
+  details: string | null
+  createdAt: string
 }
 
-// draft, owner D (FR-26)
-export interface ReconciliationRunDto {
+export interface ReconciliationReportDto {
   id: string
   billerCode: string
-  runDate: string
+  businessDate: string
+  fileName: string
+  totalSettlementRecords: number
+  totalPaylinkRecords: number
   matchedCount: number
   mismatchCount: number
-  mismatches: ReconciliationMismatchDto[]
+  status: ReportStatus
+  createdAt: string
+  differences: ReconciliationDifferenceDto[]
 }
