@@ -66,7 +66,12 @@ paylink:
           display-name: Tarek Mansour
           subject-id: 33333333-0000-4000-8000-000000000004
           email: admin@paylink.local
-  catalog: {}
+  catalog:
+    # Hard cap for ?size= on the admin biller list (plan F15).
+    max-page-size: 100
+  audit:
+    # Hard cap for ?size= on the audit log list (plan F15).
+    max-page-size: 100
   payments:
     inquiry-ttl: PT15M
     retry-delays: [PT1M, PT5M, PT15M]
