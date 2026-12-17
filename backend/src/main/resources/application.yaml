@@ -106,6 +106,7 @@ paylink:
     max-attempts: 3
   reconciliation:
     cron: "0 0 2 * * *"  # TODO(D): proposed default, owner to confirm
+    settlement-dir: ${PAYLINK_RECONCILIATION_DIR:./settlements}
 
 management:
   endpoints:

@@ -47,6 +47,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -381,6 +382,16 @@ public class PaymentOrchestrator implements PaymentService {
     public Optional<PaymentView> findByReference(String paymentRef) {
         Objects.requireNonNull(paymentRef, "paymentRef must not be null");
         return paymentRepository.findByReference(paymentRef).map(PaymentOrchestrator::toView);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PaymentView> findCreatedBetween(Instant startInclusive, Instant endExclusive) {
+        Objects.requireNonNull(startInclusive, "startInclusive must not be null");
+        Objects.requireNonNull(endExclusive, "endExclusive must not be null");
+        return paymentRepository.findCreatedBetween(startInclusive, endExclusive).stream()
+                .map(PaymentOrchestrator::toView)
+                .toList();
     }
 
     private PaymentResult replayIdempotent(IdempotencyRecord record, String requestHash) {

@@ -1,0 +1,185 @@
+package com.paylink.reconciliation;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.paylink.payments.FakePaymentService;
+import com.paylink.payments.PaymentStatus;
+import com.paylink.payments.PaymentView;
+import com.paylink.reconciliation.application.NightlyReconciliationJob;
+import com.paylink.reconciliation.application.ReconciliationProperties;
+import com.paylink.reconciliation.application.ReconciliationServiceImpl;
+import com.paylink.reconciliation.application.SettlementCsvParser;
+import com.paylink.reconciliation.domain.ReconciliationReport;
+import com.paylink.reconciliation.domain.ReconciliationReportRepository;
+import com.paylink.shared.Money;
+import java.io.ByteArrayInputStream;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class ReconciliationServiceImplTest {
+
+    private static final LocalDate BUSINESS_DATE = LocalDate.of(2026, 12, 8);
+    private static final Instant CREATED_AT = Instant.parse("2026-12-08T10:00:00Z");
+
+    private FakePaymentService paymentService;
+    private InMemoryReportRepository reportRepository;
+    private ReconciliationServiceImpl service;
+
+    @BeforeEach
+    void setUp() {
+        paymentService = new FakePaymentService();
+        reportRepository = new InMemoryReportRepository();
+        Clock clock = Clock.fixed(Instant.parse("2026-12-09T02:00:00Z"), ZoneOffset.UTC);
+        service =
+                new ReconciliationServiceImpl(
+                        new SettlementCsvParser(), paymentService, reportRepository, clock);
+    }
+
+    @Test
+    void matchedPaymentsProduceCleanReport() {
+        paymentService.preset(payment("PAY-1", "ELECTROCO", "350.00", PaymentStatus.COMPLETED));
+        String csv =
+                "payment_ref,biller_reference,meter_number,amount,currency,status,settled_at\n"
+                        + "PAY-1,ELC-1,12345,350.00,EGP,SETTLED,2026-12-08T10:15:02Z\n";
+
+        ReconciliationReportView report =
+                service.reconcile(
+                        "ELECTROCO",
+                        BUSINESS_DATE,
+                        "electroco-2026-12-08.csv",
+                        new ByteArrayInputStream(csv.getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(report.status()).isEqualTo(ReportStatus.MATCHED);
+        assertThat(report.matchedCount()).isEqualTo(1);
+        assertThat(report.mismatchCount()).isZero();
+        assertThat(report.differences()).isEmpty();
+    }
+
+    @Test
+    void detectsAllFourDifferenceTypes() {
+        paymentService.preset(payment("PAY-MATCH", "ELECTROCO", "100.00", PaymentStatus.COMPLETED));
+        paymentService.preset(
+                payment("PAY-STATUS-BAD", "ELECTROCO", "200.00", PaymentStatus.FAILED));
+        paymentService.preset(
+                payment("PAY-AMOUNT-BAD", "ELECTROCO", "300.00", PaymentStatus.COMPLETED));
+        paymentService.preset(
+                payment("PAY-MISSING-CSV", "ELECTROCO", "400.00", PaymentStatus.COMPLETED));
+
+        String csv =
+                "payment_ref,biller_reference,meter_number,amount,currency,status,settled_at\n"
+                        + "PAY-MATCH,ELC-1,111,100.00,EGP,SETTLED,2026-12-08T10:00:00Z\n"
+                        + "PAY-STATUS-BAD,ELC-2,222,200.00,EGP,SETTLED,2026-12-08T11:00:00Z\n"
+                        + "PAY-AMOUNT-BAD,ELC-3,333,350.00,EGP,SETTLED,2026-12-08T12:00:00Z\n"
+                        + "PAY-MISSING-PL,ELC-4,444,500.00,EGP,SETTLED,2026-12-08T13:00:00Z\n";
+
+        ReconciliationReportView report =
+                service.reconcile(
+                        "ELECTROCO",
+                        BUSINESS_DATE,
+                        "electroco-2026-12-08.csv",
+                        new ByteArrayInputStream(csv.getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(report.status()).isEqualTo(ReportStatus.DISCREPANCIES_FOUND);
+        assertThat(report.matchedCount()).isEqualTo(1);
+        assertThat(report.mismatchCount()).isEqualTo(4);
+        assertThat(report.differences())
+                .extracting(
+                        ReconciliationDifferenceView::paymentRef,
+                        ReconciliationDifferenceView::differenceType)
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple(
+                                "PAY-STATUS-BAD", DifferenceType.STATUS_MISMATCH),
+                        org.assertj.core.groups.Tuple.tuple(
+                                "PAY-AMOUNT-BAD", DifferenceType.AMOUNT_MISMATCH),
+                        org.assertj.core.groups.Tuple.tuple(
+                                "PAY-MISSING-PL", DifferenceType.MISSING_IN_PAYLINK),
+                        org.assertj.core.groups.Tuple.tuple(
+                                "PAY-MISSING-CSV", DifferenceType.MISSING_IN_SETTLEMENT));
+    }
+
+    @Test
+    void nightlyJobScansDirectoryAndProcessesYesterdayFiles(@TempDir Path tempDir)
+            throws Exception {
+        paymentService.preset(payment("PAY-JOB-1", "ELECTROCO", "350.00", PaymentStatus.COMPLETED));
+        Path csvFile = tempDir.resolve("electroco-2026-12-08.csv");
+        Files.writeString(
+                csvFile,
+                "payment_ref,biller_reference,meter_number,amount,currency,status,settled_at\n"
+                        + "PAY-JOB-1,ELC-9,123,350.00,EGP,SETTLED,2026-12-08T10:00:00Z\n",
+                StandardCharsets.UTF_8);
+
+        NightlyReconciliationJob job =
+                new NightlyReconciliationJob(
+                        new ReconciliationProperties("0 0 2 * * *", tempDir.toString()),
+                        service,
+                        Clock.fixed(Instant.parse("2026-12-09T02:00:00Z"), ZoneOffset.UTC));
+
+        job.runNightlyReconciliation();
+
+        List<ReconciliationReportView> reports = service.findReports(BUSINESS_DATE, "ELECTROCO");
+        assertThat(reports).hasSize(1);
+        assertThat(reports.get(0).status()).isEqualTo(ReportStatus.MATCHED);
+        assertThat(reports.get(0).matchedCount()).isEqualTo(1);
+    }
+
+    private static PaymentView payment(
+            String reference, String billerCode, String amount, PaymentStatus status) {
+        BigDecimal fee = new BigDecimal("2.50");
+        Money billMoney = Money.of(amount);
+        return new PaymentView(
+                UUID.randomUUID(),
+                reference,
+                UUID.randomUUID(),
+                null,
+                UUID.randomUUID(),
+                billerCode,
+                billMoney,
+                Money.of(fee),
+                Money.of(billMoney.amount().add(fee)),
+                status,
+                CREATED_AT,
+                CREATED_AT);
+    }
+
+    static final class InMemoryReportRepository implements ReconciliationReportRepository {
+
+        private final Map<UUID, ReconciliationReport> store = new ConcurrentHashMap<>();
+
+        @Override
+        public ReconciliationReport save(ReconciliationReport report) {
+            store.put(report.id(), report);
+            return report;
+        }
+
+        @Override
+        public Optional<ReconciliationReport> findById(UUID id) {
+            return Optional.ofNullable(store.get(id));
+        }
+
+        @Override
+        public List<ReconciliationReport> findByFilters(LocalDate businessDate, String billerCode) {
+            return store.values().stream()
+                    .filter(r -> businessDate == null || r.businessDate().equals(businessDate))
+                    .filter(
+                            r ->
+                                    billerCode == null
+                                            || billerCode.isBlank()
+                                            || r.billerCode().equalsIgnoreCase(billerCode))
+                    .toList();
+        }
+    }
+}

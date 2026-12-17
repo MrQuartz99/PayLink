@@ -71,6 +71,16 @@ public class FakePaymentService implements PaymentService {
         return Optional.ofNullable(presets.get(paymentRef));
     }
 
+    @Override
+    public List<PaymentView> findCreatedBetween(Instant startInclusive, Instant endExclusive) {
+        return presets.values().stream()
+                .filter(
+                        p ->
+                                !p.createdAt().isBefore(startInclusive)
+                                        && p.createdAt().isBefore(endExclusive))
+                .toList();
+    }
+
     public List<RecordedBillerResult> billerResults() {
         return List.copyOf(recordedResults);
     }
