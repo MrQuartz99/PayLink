@@ -1,284 +1,208 @@
 package com.paylink.payments;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.paylink.accounts.CustomerProfile;
-import com.paylink.accounts.FakeCustomerService;
-import com.paylink.accounts.FakeWalletService;
-import com.paylink.accounts.LedgerEntryType;
-import com.paylink.accounts.VerificationLevel;
-import com.paylink.catalog.FakeCatalogService;
-import com.paylink.fees.FakeFeeService;
-import com.paylink.fraud.FakeFraudCheckService;
-import com.paylink.integration.FakeBillerGatewayFactory;
-import com.paylink.payments.application.PaymentOrchestrator;
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import com.paylink.TestcontainersConfiguration;
+import com.paylink.accounts.WalletBalance;
+import com.paylink.accounts.WalletService;
 import com.paylink.payments.application.PaymentsProperties;
-import com.paylink.payments.domain.BillInquiry;
-import com.paylink.payments.domain.BillInquiryRepository;
-import com.paylink.payments.domain.IdempotencyRecord;
-import com.paylink.payments.domain.IdempotencyRepository;
-import com.paylink.payments.domain.Payment;
 import com.paylink.payments.domain.PaymentRepository;
-import com.paylink.payments.domain.RetryTask;
-import com.paylink.payments.domain.RetryTaskRepository;
 import com.paylink.shared.ConflictException;
 import com.paylink.shared.Money;
-import java.time.Clock;
-import java.time.Duration;
-import java.time.Instant;
-import java.time.ZoneOffset;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ThreadLocalRandom;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.transaction.support.TransactionOperations;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
- * Hard Case 1 (Brief section 2.7 / FR-10): Duplicate payment request with the same Idempotency-Key
- * produces exactly one payment, one wallet hold, and one biller call; reusing the key with a
- * changed request body returns a 409 conflict.
+ * Hard Case 1 (Brief section 2.7 / FR-10) on real PostgreSQL 18 and real provider modules:
+ * duplicate payment requests with the same Idempotency-Key (both sequential and parallel) produce
+ * exactly one payment, one wallet debit, one fee credit, one biller call, and one {@link
+ * PaymentCompleted} event; reusing the key with a changed payload returns a 409 conflict.
  */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Import(TestcontainersConfiguration.class)
+@RecordApplicationEvents
 class HardCase1_DuplicateRequestTest {
 
-    private static final Instant NOW = Instant.parse("2026-12-15T10:00:00Z");
     private static final UUID ELECTROCO_SERVICE_ID =
             UUID.fromString("22222222-0000-4000-8000-000000000001");
+    private static final WireMockServer ELECTROCO_SERVER = startWireMock();
 
-    private FakeWalletService walletService;
-    private FakeBillerGatewayFactory gatewayFactory;
-    private Map<UUID, Payment> paymentsById;
-    private UUID customerId;
-    private UUID customerWalletId;
-    private PaymentOrchestrator orchestrator;
+    private static WireMockServer startWireMock() {
+        WireMockServer server =
+                new WireMockServer(WireMockConfiguration.wireMockConfig().dynamicPort());
+        server.start();
+        return server;
+    }
+
+    @AfterAll
+    static void stopWireMock() {
+        ELECTROCO_SERVER.stop();
+    }
+
+    @DynamicPropertySource
+    static void overrideBillerUrl(DynamicPropertyRegistry registry) {
+        registry.add("paylink.integration.billers.electroco.base-url", ELECTROCO_SERVER::baseUrl);
+        registry.add("paylink.payments.retry-poll-interval", () -> "PT1H");
+    }
+
+    @Autowired private PaymentService paymentService;
+    @Autowired private WalletService walletService;
+    @Autowired private PaymentRepository paymentRepository;
+    @Autowired private PaymentsProperties paymentsProperties;
+    @Autowired private MockMvc mockMvc;
+    @Autowired private ObjectMapper objectMapper;
+    @Autowired private CircuitBreakerRegistry circuitBreakerRegistry;
+    @Autowired private ApplicationEvents applicationEvents;
 
     @BeforeEach
-    void setUp() {
-        FakeCatalogService catalogService = new FakeCatalogService();
-        FakeCustomerService customerService = new FakeCustomerService();
-        walletService = new FakeWalletService();
-        FakeFeeService feeService = new FakeFeeService();
-        FakeFraudCheckService fraudCheckService = new FakeFraudCheckService();
-        gatewayFactory = new FakeBillerGatewayFactory();
-        paymentsById = new ConcurrentHashMap<>();
-
-        customerId = UUID.randomUUID();
-        customerWalletId = walletService.openWallet(customerId, Money.of("1000.00"));
-        UUID feeWalletId = walletService.openWallet(UUID.randomUUID(), Money.zero());
-        customerService.add(
-                new CustomerProfile(
-                        customerId,
-                        "Nadia Hassan",
-                        "01012345678",
-                        VerificationLevel.BASIC,
-                        null,
-                        customerWalletId));
-
-        PaymentsProperties properties =
-                new PaymentsProperties(
-                        Duration.ofMinutes(15),
-                        List.of(
-                                Duration.ofMinutes(1),
-                                Duration.ofMinutes(5),
-                                Duration.ofMinutes(15)),
-                        feeWalletId,
-                        100);
-
-        Map<UUID, BillInquiry> inquiries = new ConcurrentHashMap<>();
-        Map<String, Payment> paymentsByRef = new ConcurrentHashMap<>();
-        Map<String, IdempotencyRecord> idempotencies = new ConcurrentHashMap<>();
-        Map<UUID, RetryTask> retryTasks = new ConcurrentHashMap<>();
-
-        BillInquiryRepository inquiryRepo =
-                new BillInquiryRepository() {
-                    @Override
-                    public void save(BillInquiry inquiry) {
-                        inquiries.put(inquiry.id(), inquiry);
-                    }
-
-                    @Override
-                    public Optional<BillInquiry> findById(UUID id) {
-                        return Optional.ofNullable(inquiries.get(id));
-                    }
-                };
-
-        PaymentRepository paymentRepo =
-                new PaymentRepository() {
-                    @Override
-                    public void save(Payment payment) {
-                        paymentsById.put(payment.id(), payment);
-                        paymentsByRef.put(payment.reference(), payment);
-                        payment.clearUncommittedEvents();
-                    }
-
-                    @Override
-                    public Optional<Payment> findById(UUID id) {
-                        return Optional.ofNullable(paymentsById.get(id));
-                    }
-
-                    @Override
-                    public Optional<Payment> findByReference(String reference) {
-                        return Optional.ofNullable(paymentsByRef.get(reference));
-                    }
-
-                    @Override
-                    public Money sumPaidOrInFlightSince(UUID cid, Instant since) {
-                        return Money.zero();
-                    }
-
-                    @Override
-                    public int countRecentPaymentsSince(UUID cid, Instant since) {
-                        return 0;
-                    }
-
-                    @Override
-                    public List<Payment> findByCustomerId(UUID cid, int page, int size) {
-                        return List.of();
-                    }
-
-                    @Override
-                    public long countByCustomerId(UUID cid) {
-                        return 0;
-                    }
-                };
-
-        // Mirrors the PostgreSQL unique index uq_idempotency_record_key under concurrency.
-        IdempotencyRepository idempotencyRepo =
-                new IdempotencyRepository() {
-                    @Override
-                    public Optional<IdempotencyRecord> findByKey(String key) {
-                        return Optional.ofNullable(idempotencies.get(key));
-                    }
-
-                    @Override
-                    public void save(IdempotencyRecord record) {
-                        IdempotencyRecord existing =
-                                idempotencies.putIfAbsent(record.idempotencyKey(), record);
-                        if (existing != null) {
-                            throw new DataIntegrityViolationException(
-                                    "Duplicate idempotency key: " + record.idempotencyKey());
-                        }
-                    }
-                };
-
-        RetryTaskRepository retryRepo =
-                new RetryTaskRepository() {
-                    @Override
-                    public void save(RetryTask task) {
-                        retryTasks.put(task.id(), task);
-                    }
-
-                    @Override
-                    public List<RetryTask> findDuePending(Instant now) {
-                        return List.of();
-                    }
-
-                    @Override
-                    public List<RetryTask> findByPaymentId(UUID paymentId) {
-                        return List.of();
-                    }
-
-                    @Override
-                    public void cancelPendingForPayment(UUID paymentId, Instant now) {}
-                };
-
-        orchestrator =
-                new PaymentOrchestrator(
-                        catalogService,
-                        customerService,
-                        walletService,
-                        feeService,
-                        fraudCheckService,
-                        gatewayFactory,
-                        inquiryRepo,
-                        paymentRepo,
-                        idempotencyRepo,
-                        retryRepo,
-                        properties,
-                        event -> {},
-                        TransactionOperations.withoutTransaction(),
-                        Clock.fixed(NOW, ZoneOffset.UTC));
+    void resetBillerState() {
+        ELECTROCO_SERVER.resetAll();
+        circuitBreakerRegistry.circuitBreaker("electroco").reset();
     }
 
     @Test
-    void duplicateRequestWithSameKeyProducesOnePaymentOneHoldAndSameResult() {
-        gatewayFactory.gateway("ELECTROCO").inquiryAmount(Money.of("350.00")).willConfirm();
+    void duplicateRequestWithSameKeyProducesOnePaymentOneHoldAndSameResult() throws Exception {
+        stubElectroCoConfirm("350.00", 0);
+        TestCustomer customer = registerAndFundCustomer("1000.00");
+        Money feeBefore =
+                walletService.balanceOf(paymentsProperties.feeIncomeWalletId()).available();
+
         BillInquiryView inquiry =
-                orchestrator.inquire(
+                paymentService.inquire(
                         new InquiryCommand(
-                                customerId,
+                                customer.customerId(),
                                 ELECTROCO_SERVICE_ID,
                                 Map.of("meter_number", "12345678901")));
+        String idempotencyKey = "HC1-SEQ-" + UUID.randomUUID();
 
         PaymentResult first =
-                orchestrator.pay(new PayCommand(inquiry.inquiryId(), customerId, null), "HC1-KEY");
+                paymentService.pay(
+                        new PayCommand(inquiry.inquiryId(), customer.customerId(), null),
+                        idempotencyKey);
         PaymentResult duplicate =
-                orchestrator.pay(new PayCommand(inquiry.inquiryId(), customerId, null), "HC1-KEY");
+                paymentService.pay(
+                        new PayCommand(inquiry.inquiryId(), customer.customerId(), null),
+                        idempotencyKey);
 
         assertThat(duplicate).isEqualTo(first);
         assertThat(first.status()).isEqualTo(PaymentStatus.COMPLETED);
-        assertThat(paymentsById).hasSize(1);
-        assertThat(gatewayFactory.gateway("ELECTROCO").paymentRequests()).hasSize(1);
+        assertThat(paymentRepository.countByCustomerId(customer.customerId())).isEqualTo(1L);
+        ELECTROCO_SERVER.verify(1, postRequestedFor(urlEqualTo("/v1/bills/pay")));
 
-        long holdCount =
-                walletService.moneyMoved().stream()
-                        .filter(e -> LedgerEntryType.HOLD.name().equals(e.entryType()))
+        WalletBalance balance = walletService.balanceOf(customer.walletId());
+        assertThat(balance.available()).isEqualTo(Money.of("647.50"));
+        assertThat(balance.held()).isEqualTo(Money.zero());
+
+        Money feeAfter =
+                walletService.balanceOf(paymentsProperties.feeIncomeWalletId()).available();
+        assertThat(feeAfter).isEqualTo(feeBefore.add(Money.of("2.50")));
+
+        long completedEvents =
+                applicationEvents.stream(PaymentCompleted.class)
+                        .filter(e -> e.reference().equals(first.reference()))
                         .count();
-        assertThat(holdCount).isEqualTo(1);
-        assertThat(walletService.balanceOf(customerWalletId).available())
-                .isEqualTo(Money.of("647.50"));
-        assertThat(walletService.balanceOf(customerWalletId).held()).isEqualTo(Money.zero());
+        assertThat(completedEvents).isEqualTo(1L);
     }
 
     @Test
-    void reusingIdempotencyKeyWithDifferentPayloadThrowsConflict409() {
-        gatewayFactory.gateway("ELECTROCO").inquiryAmount(Money.of("350.00")).willConfirm();
+    void reusingIdempotencyKeyWithDifferentPayloadThrowsConflict409() throws Exception {
+        stubElectroCoConfirm("350.00", 0);
+        TestCustomer customer = registerAndFundCustomer("1000.00");
+
         BillInquiryView inquiry1 =
-                orchestrator.inquire(
+                paymentService.inquire(
                         new InquiryCommand(
-                                customerId,
+                                customer.customerId(),
                                 ELECTROCO_SERVICE_ID,
                                 Map.of("meter_number", "12345678901")));
         BillInquiryView inquiry2 =
-                orchestrator.inquire(
+                paymentService.inquire(
                         new InquiryCommand(
-                                customerId,
+                                customer.customerId(),
                                 ELECTROCO_SERVICE_ID,
                                 Map.of("meter_number", "12345678901")));
+        String idempotencyKey = "HC1-CONFLICT-" + UUID.randomUUID();
 
-        orchestrator.pay(new PayCommand(inquiry1.inquiryId(), customerId, null), "HC1-CONFLICT");
+        paymentService.pay(
+                new PayCommand(inquiry1.inquiryId(), customer.customerId(), null), idempotencyKey);
 
         assertThatThrownBy(
                         () ->
-                                orchestrator.pay(
-                                        new PayCommand(inquiry2.inquiryId(), customerId, null),
-                                        "HC1-CONFLICT"))
+                                paymentService.pay(
+                                        new PayCommand(
+                                                inquiry2.inquiryId(), customer.customerId(), null),
+                                        idempotencyKey))
                 .isInstanceOf(ConflictException.class)
                 .hasFieldOrPropertyWithValue("code", "IDEMPOTENCY_KEY_CONFLICT");
-        assertThat(gatewayFactory.gateway("ELECTROCO").paymentRequests()).hasSize(1);
+
+        mockMvc.perform(
+                        MockMvcRequestBuilders.post("/api/v1/payments")
+                                .with(httpBasic(customer.phone(), customer.password()))
+                                .header("Idempotency-Key", idempotencyKey)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"inquiryId\":\"" + inquiry2.inquiryId() + "\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_CONFLICT"));
+
+        ELECTROCO_SERVER.verify(1, postRequestedFor(urlEqualTo("/v1/bills/pay")));
+        assertThat(paymentRepository.countByCustomerId(customer.customerId())).isEqualTo(1L);
     }
 
     @Test
     void concurrentDuplicateRequestsCreateOnlyOneHoldAndOneBillerCall() throws Exception {
-        gatewayFactory.gateway("ELECTROCO").inquiryAmount(Money.of("350.00")).willConfirm();
+        // Short biller latency ensures threads overlap across both the DB unique constraint
+        // and the in-flight SENT_TO_BILLER window.
+        stubElectroCoConfirm("350.00", 80);
+        TestCustomer customer = registerAndFundCustomer("1000.00");
+        Money feeBefore =
+                walletService.balanceOf(paymentsProperties.feeIncomeWalletId()).available();
+
         BillInquiryView inquiry =
-                orchestrator.inquire(
+                paymentService.inquire(
                         new InquiryCommand(
-                                customerId,
+                                customer.customerId(),
                                 ELECTROCO_SERVICE_ID,
                                 Map.of("meter_number", "12345678901")));
+        String idempotencyKey = "HC1-PARALLEL-" + UUID.randomUUID();
 
-        int threads = 6;
+        int threads = 8;
         CountDownLatch ready = new CountDownLatch(threads);
         CountDownLatch start = new CountDownLatch(1);
         List<Future<PaymentResult>> futures = new ArrayList<>();
@@ -289,9 +213,10 @@ class HardCase1_DuplicateRequestTest {
                         () -> {
                             ready.countDown();
                             start.await();
-                            return orchestrator.pay(
-                                    new PayCommand(inquiry.inquiryId(), customerId, null),
-                                    "HC1-PARALLEL");
+                            return paymentService.pay(
+                                    new PayCommand(
+                                            inquiry.inquiryId(), customer.customerId(), null),
+                                    idempotencyKey);
                         };
                 futures.add(pool.submit(task));
             }
@@ -299,22 +224,109 @@ class HardCase1_DuplicateRequestTest {
             start.countDown();
 
             List<PaymentResult> results = new ArrayList<>();
-            for (Future<PaymentResult> f : futures) {
-                results.add(f.get());
+            for (Future<PaymentResult> future : futures) {
+                results.add(future.get());
             }
+
+            String expectedRef = results.getFirst().reference();
             assertThat(results)
                     .hasSize(threads)
                     .extracting(PaymentResult::reference)
-                    .containsOnly(results.getFirst().reference());
-        }
+                    .containsOnly(expectedRef);
+            assertThat(results).extracting(PaymentResult::total).containsOnly(Money.of("352.50"));
 
-        long holdCount =
-                walletService.moneyMoved().stream()
-                        .filter(e -> LedgerEntryType.HOLD.name().equals(e.entryType()))
-                        .count();
-        assertThat(holdCount).isEqualTo(1);
-        assertThat(gatewayFactory.gateway("ELECTROCO").paymentRequests()).hasSize(1);
-        assertThat(walletService.balanceOf(customerWalletId).available())
-                .isEqualTo(Money.of("647.50"));
+            assertThat(paymentService.findByReference(expectedRef))
+                    .get()
+                    .extracting(PaymentView::status)
+                    .isEqualTo(PaymentStatus.COMPLETED);
+            assertThat(paymentRepository.countByCustomerId(customer.customerId())).isEqualTo(1L);
+            ELECTROCO_SERVER.verify(1, postRequestedFor(urlEqualTo("/v1/bills/pay")));
+
+            WalletBalance balance = walletService.balanceOf(customer.walletId());
+            assertThat(balance.available()).isEqualTo(Money.of("647.50"));
+            assertThat(balance.held()).isEqualTo(Money.zero());
+
+            Money feeAfter =
+                    walletService.balanceOf(paymentsProperties.feeIncomeWalletId()).available();
+            assertThat(feeAfter).isEqualTo(feeBefore.add(Money.of("2.50")));
+
+            long completedEvents =
+                    applicationEvents.stream(PaymentCompleted.class)
+                            .filter(e -> e.reference().equals(expectedRef))
+                            .count();
+            assertThat(completedEvents).isEqualTo(1L);
+        }
     }
+
+    private void stubElectroCoConfirm(String amountDue, int payDelayMs) {
+        ELECTROCO_SERVER.stubFor(
+                post(urlEqualTo("/v1/bills/inquire"))
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(200)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                """
+                                                {
+                                                  "billerReference": "ELC-INQ-HC1",
+                                                  "customerName": "HC1 Customer",
+                                                  "amountDue": "%s"
+                                                }
+                                                """
+                                                        .formatted(amountDue))));
+        ELECTROCO_SERVER.stubFor(
+                post(urlEqualTo("/v1/bills/pay"))
+                        .willReturn(
+                                aResponse()
+                                        .withFixedDelay(payDelayMs)
+                                        .withStatus(200)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                """
+                                                {
+                                                  "status": "CONFIRMED",
+                                                  "billerReference": "ELC-TXN-HC1",
+                                                  "message": "Paid"
+                                                }
+                                                """)));
+    }
+
+    private TestCustomer registerAndFundCustomer(String topUpAmount) throws Exception {
+        String phone = "010" + ThreadLocalRandom.current().nextInt(10_000_000, 100_000_000);
+        String password = "Password123!";
+        MvcResult reg =
+                mockMvc.perform(
+                                MockMvcRequestBuilders.post("/api/v1/customers")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(
+                                                """
+                                                {
+                                                  "fullName": "HC1 Integration Customer",
+                                                  "phone": "%s",
+                                                  "email": "hc1-%s@paylink.local",
+                                                  "password": "%s"
+                                                }
+                                                """
+                                                        .formatted(
+                                                                phone,
+                                                                UUID.randomUUID(),
+                                                                password)))
+                        .andExpect(status().isCreated())
+                        .andReturn();
+        JsonNode json = objectMapper.readTree(reg.getResponse().getContentAsString());
+        UUID customerId = UUID.fromString(json.get("customerId").asString());
+        UUID walletId = UUID.fromString(json.get("walletId").asString());
+
+        mockMvc.perform(
+                        MockMvcRequestBuilders.post("/api/v1/wallets/me/top-ups")
+                                .with(httpBasic(phone, password))
+                                .header("Idempotency-Key", "HC1-TOPUP-" + UUID.randomUUID())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"amount\":\"" + topUpAmount + "\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.available").value(topUpAmount));
+        return new TestCustomer(customerId, walletId, phone, password);
+    }
+
+    private record TestCustomer(UUID customerId, UUID walletId, String phone, String password) {}
 }
