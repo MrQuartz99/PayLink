@@ -21,6 +21,13 @@ export type KnownStatus =
   | 'DECLINED'
   | 'SENT'
   | 'UNDELIVERED'
+  | 'DELIVERED'
+  | 'RETRYING'
+  | 'MATCHED'
+  | 'DISCREPANCIES_FOUND'
+  | 'BLOCKED'
+  | 'SCHEDULED'
+  | 'ENDED'
 
 interface StatusStyle {
   label: string
@@ -86,6 +93,34 @@ const STATUS_MAP: Record<string, StatusStyle> = {
   },
   DISABLED: {
     label: 'Disabled',
+    bg: 'bg-muted text-muted-foreground',
+  },
+  DELIVERED: {
+    label: 'Delivered',
+    bg: 'bg-success-tint text-success',
+  },
+  RETRYING: {
+    label: 'Retrying',
+    bg: 'bg-warning-tint text-warning',
+  },
+  MATCHED: {
+    label: 'Matched',
+    bg: 'bg-success-tint text-success',
+  },
+  DISCREPANCIES_FOUND: {
+    label: 'Differences',
+    bg: 'bg-warning-tint text-warning',
+  },
+  BLOCKED: {
+    label: 'Blocked',
+    bg: 'bg-danger-tint text-danger',
+  },
+  SCHEDULED: {
+    label: 'Scheduled',
+    bg: 'bg-warning-tint text-warning',
+  },
+  ENDED: {
+    label: 'Ended',
     bg: 'bg-muted text-muted-foreground',
   },
 }

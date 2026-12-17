@@ -833,6 +833,14 @@ package notifications {
     +decode(payload : String) : NotificationMessage
   }
 
+  class NotificationReadService <<application>> {
+    +listForCustomer(customerId, channel, page, size) : Page<NotificationDelivery>
+  }
+
+  class NotificationController <<web, GET /api/v1/notifications>> {
+    +list(channel, page, size) : ResponseEntity
+  }
+
   interface OutboxMessageTransport <<port>> {
     +dispatch(message : NotificationMessage) : void
   }

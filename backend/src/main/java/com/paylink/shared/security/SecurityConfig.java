@@ -89,6 +89,9 @@ public class SecurityConfig {
                                         // Wallet screens are customer-only in this issue (E14).
                                         .requestMatchers("/api/v1/wallets/**")
                                         .hasRole("CUSTOMER")
+                                        // Customer notification inbox (FR-22, FR-23).
+                                        .requestMatchers("/api/v1/notifications/**")
+                                        .hasRole("CUSTOMER")
                                         .requestMatchers("/api/v1/admin/**")
                                         .hasRole("ADMIN")
                                         .requestMatchers("/api/v1/support/**")

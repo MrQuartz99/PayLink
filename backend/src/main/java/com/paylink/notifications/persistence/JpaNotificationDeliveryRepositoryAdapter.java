@@ -5,6 +5,8 @@ import com.paylink.notifications.domain.NotificationDelivery;
 import com.paylink.notifications.domain.NotificationDeliveryRepository;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
 
 /** JPA adapter implementing {@link NotificationDeliveryRepository}. */
@@ -23,24 +25,20 @@ public class JpaNotificationDeliveryRepositoryAdapter implements NotificationDel
             UUID eventId, NotificationChannel channel) {
         return deliveryJpaRepository
                 .findByEventIdAndChannel(eventId, channel)
-                .map(
-                        entity ->
-                                NotificationDelivery.reconstitute(
-                                        entity.getId(),
-                                        entity.getEventId(),
-                                        entity.getEventType(),
-                                        entity.getCorrelationId(),
-                                        entity.getCustomerId(),
-                                        entity.getRecipient(),
-                                        entity.getChannel(),
-                                        entity.getTemplateCode(),
-                                        entity.getBody(),
-                                        entity.getStatus(),
-                                        entity.getAttemptCount(),
-                                        entity.getLastError(),
-                                        entity.getCreatedAt(),
-                                        entity.getUpdatedAt(),
-                                        entity.getSentAt()));
+                .map(JpaNotificationDeliveryRepositoryAdapter::toDomain);
+    }
+
+    @Override
+    public Page<NotificationDelivery> findByCustomer(
+            UUID customerId, NotificationChannel channel, int page, int size) {
+        PageRequest pageable = PageRequest.of(page, size);
+        Page<NotificationDeliveryEntity> entities =
+                channel == null
+                        ? deliveryJpaRepository.findByCustomerIdOrderByCreatedAtDesc(
+                                customerId, pageable)
+                        : deliveryJpaRepository.findByCustomerIdAndChannelOrderByCreatedAtDesc(
+                                customerId, channel, pageable);
+        return entities.map(JpaNotificationDeliveryRepositoryAdapter::toDomain);
     }
 
     @Override
@@ -77,5 +75,24 @@ public class JpaNotificationDeliveryRepositoryAdapter implements NotificationDel
                                                 delivery.updatedAt(),
                                                 delivery.sentAt()));
         deliveryJpaRepository.save(entity);
+    }
+
+    private static NotificationDelivery toDomain(NotificationDeliveryEntity entity) {
+        return NotificationDelivery.reconstitute(
+                entity.getId(),
+                entity.getEventId(),
+                entity.getEventType(),
+                entity.getCorrelationId(),
+                entity.getCustomerId(),
+                entity.getRecipient(),
+                entity.getChannel(),
+                entity.getTemplateCode(),
+                entity.getBody(),
+                entity.getStatus(),
+                entity.getAttemptCount(),
+                entity.getLastError(),
+                entity.getCreatedAt(),
+                entity.getUpdatedAt(),
+                entity.getSentAt());
     }
 }

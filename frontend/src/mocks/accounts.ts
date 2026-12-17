@@ -210,4 +210,41 @@ export const accountsHandlers = [
     })
     return HttpResponse.json(updated)
   }),
+
+  http.post('/api/v1/support/customers/:id/:action', async ({ request, params }) => {
+    await mockDelay()
+    const action = String(params.action)
+    const path = `/api/v1/support/customers/${String(params.id)}/${action}`
+    if (action !== 'block' && action !== 'unblock') {
+      return problemResponse(404, 'NOT_FOUND', 'Not Found', 'Unknown action', path)
+    }
+    if (getScenario(request) === 'error') {
+      return problemResponse(500, 'INTERNAL_ERROR', 'Error', 'Simulated block error', path)
+    }
+    const index = customersState.findIndex((c) => c.id === params.id)
+    if (index < 0) {
+      return problemResponse(404, 'CUSTOMER_NOT_FOUND', 'Not Found', 'Customer not found', path)
+    }
+    const body = (await request.json()) as { reason: string }
+    const current = customersState[index]
+    // Indefinite blocks use 9999-12-31 like the backend (FR-21).
+    const updated: CustomerSummaryDto = {
+      ...current,
+      blockedUntil: action === 'block' ? '9999-12-31T23:59:59Z' : null,
+    }
+    customersState[index] = updated
+    appendMockAudit({
+      ...mockActor(request),
+      action: action === 'block' ? 'CUSTOMER_BLOCKED' : 'CUSTOMER_UNBLOCKED',
+      entityType: 'CUSTOMER',
+      entityId: updated.id,
+      amount: null,
+      reason: body.reason,
+    })
+    return HttpResponse.json({
+      id: updated.id,
+      blocked: updated.blockedUntil !== null,
+      blockedUntil: updated.blockedUntil,
+    })
+  }),
 ]

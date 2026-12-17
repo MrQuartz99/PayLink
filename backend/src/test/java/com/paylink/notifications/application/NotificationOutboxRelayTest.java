@@ -154,7 +154,8 @@ class NotificationOutboxRelayTest {
                         3,
                         Duration.ofSeconds(2),
                         1,
-                        new NotificationsProperties.Broker(false, "ex", "q", "rk"));
+                        new NotificationsProperties.Broker(false, "ex", "q", "rk"),
+                        50);
         List<NotificationMessage> dispatched = new ArrayList<>();
         NotificationOutboxRelay relay =
                 new NotificationOutboxRelay(

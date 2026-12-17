@@ -1,6 +1,6 @@
 import type { Money } from '@/shared/api/types/common'
 
-// draft, owner D (FR-18, FR-19, FR-24)
+/** Global fraud limits applied to every payment (FR-18, FR-19, FR-24). */
 export interface FraudLimitsDto {
   singlePaymentMin: Money
   singlePaymentMax: Money
@@ -11,7 +11,18 @@ export interface FraudLimitsDto {
   velocityBlockMinutes: number
 }
 
-// draft, owner D (FR-21)
-export interface BlockCustomerRequest {
+export interface UpdateLimitsRequest extends FraudLimitsDto {
+  reason?: string
+}
+
+/** Support block or unblock request; the reason is written to the audit log (FR-21). */
+export interface CustomerBlockRequest {
   reason: string
+}
+
+/** Result of a block or unblock action. Indefinite blocks use a far-future `blockedUntil`. */
+export interface CustomerBlockStatusDto {
+  id: string
+  blocked: boolean
+  blockedUntil: string | null
 }

@@ -61,7 +61,9 @@ async function request<T>(
     headers['Idempotency-Key'] = options.idempotencyKey
   }
 
-  if (body !== undefined) {
+  // FormData keeps the browser-generated multipart boundary, so no Content-Type is set here.
+  const isForm = body instanceof FormData
+  if (body !== undefined && !isForm) {
     headers['Content-Type'] = 'application/json'
   }
 
@@ -70,7 +72,7 @@ async function request<T>(
     response = await fetch(`/api/v1${path}`, {
       method,
       headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
       signal: options.signal,
     })
   } catch {
@@ -125,6 +127,8 @@ export const apiClient = {
     request<T>('POST', path, body, options),
   put: <T>(path: string, body?: unknown, options?: RequestOptions) =>
     request<T>('PUT', path, body, options),
+  postForm: <T>(path: string, form: FormData, options?: RequestOptions) =>
+    request<T>('POST', path, form, options),
   patch: <T>(path: string, body?: unknown, options?: RequestOptions) =>
     request<T>('PATCH', path, body, options),
   del: <T>(path: string, options?: RequestOptions) =>
