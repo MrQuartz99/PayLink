@@ -70,7 +70,7 @@ const formSchema = z
           message: 'Enter a rate from 0 to 100, with up to 2 decimal places',
         })
       }
-      if (values.minFee && !MONEY_PATTERN.test(values.minFee)) {
+      if (!MONEY_PATTERN.test(values.minFee)) {
         ctx.addIssue({
           code: 'custom',
           path: ['minFee'],
@@ -164,7 +164,7 @@ function toRequest(values: FormValues, serviceId: string): FeeRuleRequest {
       ...base,
       fixedAmount: null,
       percentageRate: percentToFraction(values.percent),
-      minFee: values.minFee || null,
+      minFee: values.minFee,
       tiers: null,
     }
   }
@@ -189,7 +189,7 @@ function previewFee(values: FormValues, sample: string): string | null {
   }
   if (values.type === 'PERCENTAGE') {
     if (!PERCENT_PATTERN.test(values.percent)) return null
-    return percentageFee(sample, percentToFraction(values.percent), values.minFee || null)
+    return percentageFee(sample, percentToFraction(values.percent), values.minFee)
   }
   const tiers: FeeTierDto[] = values.tiers.map((tier, index) => ({
     upTo: index === values.tiers.length - 1 ? null : tier.upTo,
@@ -246,12 +246,16 @@ function FeeRuleForm({
   const [formError, setFormError] = useState<string | null>(null)
   const [sampleAmount, setSampleAmount] = useState('250.00')
 
-  const serviceItems = billers.flatMap((biller) =>
+  const catalogItems = billers.flatMap((biller) =>
     biller.services.map((service) => ({
       value: service.id,
       label: `${biller.name} · ${service.name}`,
     })),
   )
+  const serviceItems =
+    rule && !catalogItems.some((item) => item.value === rule.serviceId)
+      ? [...catalogItems, { value: rule.serviceId, label: `${rule.serviceCode} (disabled service)` }]
+      : catalogItems
 
   const {
     register,
@@ -396,7 +400,7 @@ function FeeRuleForm({
               {...register('percent')}
             />
           </FormField>
-          <FormField id="fee-min" label="Minimum fee (EGP, optional)" error={errors.minFee?.message}>
+          <FormField id="fee-min" label="Minimum fee (EGP)" error={errors.minFee?.message}>
             <Input
               id="fee-min"
               inputMode="decimal"

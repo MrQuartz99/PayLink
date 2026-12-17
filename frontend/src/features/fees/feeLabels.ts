@@ -84,9 +84,7 @@ export function describeFee(rule: FeeRuleDto): string {
   }
   if (rule.type === 'PERCENTAGE') {
     const percent = fractionToPercent(rule.percentageRate ?? '0')
-    return rule.minFee
-      ? `${percent}% (minimum ${formatMoney(rule.minFee)} EGP)`
-      : `${percent}% of the bill`
+    return `${percent}% (minimum ${formatMoney(rule.minFee ?? "0")} EGP)`
   }
   const count = rule.tiers?.length ?? 0
   return `${count} ${count === 1 ? 'tier' : 'tiers'}`

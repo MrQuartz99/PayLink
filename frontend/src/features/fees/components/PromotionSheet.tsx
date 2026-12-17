@@ -106,7 +106,11 @@ function PromotionForm({
 }) {
   const savePromotion = useSavePromotion()
   const [formError, setFormError] = useState<string | null>(null)
-  const billerItems = billers.map((biller) => ({ value: biller.id, label: biller.name }))
+  const catalogBillers = billers.map((biller) => ({ value: biller.id, label: biller.name }))
+  const billerItems =
+    promotion && !catalogBillers.some((item) => item.value === promotion.billerId)
+      ? [...catalogBillers, { value: promotion.billerId, label: 'Disabled biller' }]
+      : catalogBillers
 
   const {
     register,

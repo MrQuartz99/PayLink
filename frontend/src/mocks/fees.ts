@@ -32,6 +32,15 @@ export const feesHandlers = [
   http.post('/api/v1/admin/fees', async ({ request }) => {
     await mockDelay()
     const body = (await request.json()) as FeeRuleRequest
+    if (body.type === 'PERCENTAGE' && !body.minFee) {
+      return problemResponse(
+        422,
+        'INVALID_FEE_RULE',
+        'Unprocessable Entity',
+        'Minimum fee is required for percentage rules',
+        '/api/v1/admin/fees',
+      )
+    }
     if (rulesState.some((rule) => rule.serviceId === body.serviceId)) {
       return problemResponse(
         409,
@@ -111,6 +120,15 @@ export const feesHandlers = [
       return problemResponse(404, 'FEE_RULE_NOT_FOUND', 'Not Found', 'Fee rule not found')
     }
     const body = (await request.json()) as FeeRuleRequest
+    if (body.type === 'PERCENTAGE' && !body.minFee) {
+      return problemResponse(
+        422,
+        'INVALID_FEE_RULE',
+        'Unprocessable Entity',
+        'Minimum fee is required for percentage rules',
+        '/api/v1/admin/fees',
+      )
+    }
     const updated = toRule(String(params.id), body)
     rulesState[index] = updated
     appendMockAudit({

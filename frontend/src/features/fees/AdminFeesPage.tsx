@@ -45,13 +45,6 @@ type Tab = 'rules' | 'promotions'
 
 type ToggleTarget = { kind: 'rule'; rule: FeeRuleDto } | { kind: 'promotion'; promotion: PromotionDto }
 
-const PROMOTION_STATE_LABELS = {
-  ACTIVE: 'ACTIVE',
-  SCHEDULED: 'SCHEDULED',
-  ENDED: 'ENDED',
-  DISABLED: 'DISABLED',
-} as const
-
 /** FR-16 / FR-24: service fee rules and biller zero-fee promotions. Changes apply to the next quote. */
 export function AdminFeesPage() {
   const [tab, setTab] = useState<Tab>('rules')
@@ -189,7 +182,7 @@ export function AdminFeesPage() {
         header: 'Biller',
         cell: ({ row }) => (
           <span className="text-muted-foreground">
-            {index.billersById.get(row.original.billerId)?.name ?? 'Unknown biller'}
+            {index.billersById.get(row.original.billerId)?.name ?? 'Disabled biller'}
           </span>
         ),
       },
@@ -210,7 +203,7 @@ export function AdminFeesPage() {
         header: 'State',
         cell: ({ row }) => {
           const state = promotionState(row.original, now)
-          return <StatusBadge status={PROMOTION_STATE_LABELS[state]} />
+          return <StatusBadge status={state} />
         },
       },
       {
@@ -290,7 +283,7 @@ export function AdminFeesPage() {
             <EmptyState
               icon={Percent}
               title="No fee rules yet"
-              description="Services without a rule charge no PayLink fee. Add a rule to start charging one."
+              description="Services without a rule use the default fixed fee. Add a rule to set a service's own fee."
               action={
                 <Button type="button" variant="outline" onClick={() => setRuleSheet({ open: true, rule: null })}>
                   <Plus className="size-4" aria-hidden="true" />
@@ -354,7 +347,7 @@ export function AdminFeesPage() {
         }
         description={
           toToggle?.kind === 'rule' && toToggle.rule.active
-            ? 'The service stops charging this fee from the next quote. Payments already made keep their recorded fee.'
+            ? 'The service goes back to the default fixed fee from the next quote. Payments already made keep their recorded fee.'
             : toToggle?.kind === 'promotion' && toToggle.promotion.active
               ? 'The zero-fee window stops applying from now on. This is recorded in the audit log.'
               : 'The change applies from the next quote and is recorded in the audit log.'
