@@ -1,29 +1,34 @@
 import type { Money, PaymentStatus } from '@/shared/api/types/common'
 
-// draft, owner B (FR-8)
+export type RefundStatus = 'PENDING' | 'APPROVED' | 'DECLINED'
+
 export interface InquiryRequest {
   serviceId: string
   inputs: Record<string, string>
 }
 
-// draft, owner B (FR-8)
 export interface BillInquiryResponse {
   inquiryId: string
   serviceId: string
   billerCode: string
-  customerName: string
+  customerName: string | null
   billAmount: Money
   fee: Money
   total: Money
   expiresAt: string
 }
 
-// draft, owner B (FR-9)
 export interface PayRequest {
   inquiryId: string
 }
 
-// draft, owner B (FR-9, FR-11)
+export interface PaymentResultDto {
+  reference: string
+  status: PaymentStatus
+  total: Money
+  reason: string | null
+}
+
 export interface PaymentSummaryDto {
   id: string
   reference: string
@@ -32,38 +37,60 @@ export interface PaymentSummaryDto {
   serviceName: string
   customerId: string
   customerName: string
+  agentId?: string | null
   billAmount: Money
   fee: Money
   total: Money
+  agentCommission?: Money
   status: PaymentStatus
+  refundStatus?: RefundStatus | null
+  failureReason?: string | null
   createdAt: string
   updatedAt: string
 }
 
-// draft, owner B (FR-11, FR-20)
 export interface PaymentEventDto {
   id: string
+  fromStatus?: PaymentStatus | null
   status: PaymentStatus
-  note: string
+  note: string | null
   occurredAt: string
 }
 
-// draft, owner B (FR-27)
+export interface RefundRequestDto {
+  id: string
+  paymentId: string
+  status: RefundStatus
+  requestReason: string
+  decisionReason: string | null
+  requestedBy: string
+  reviewedBy: string | null
+  requestedAt: string
+  reviewedAt: string | null
+}
+
+export interface PaymentDetailDto {
+  payment: PaymentSummaryDto
+  events: PaymentEventDto[]
+  refundRequest?: RefundRequestDto | null
+}
+
 export interface RefundDecisionRequest {
   reason: string
 }
 
-// draft, owner B (FR-28)
+export interface AdminDashboardBillerRow {
+  billerCode: string
+  totalCount: number
+  failedCount: number
+  volume: Money
+}
+
 export interface AdminDashboardTotalsDto {
   date: string
   paymentsToday: number
   feesEarned: Money
   commissionsPaid: Money
   failuresToday: number
-  billerBreakdown: Array<{
-    billerCode: string
-    totalCount: number
-    failedCount: number
-    volume: Money
-  }>
+  billerBreakdown: AdminDashboardBillerRow[]
 }
