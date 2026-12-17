@@ -1,6 +1,8 @@
 package com.paylink.payments;
 
 import com.paylink.integration.BillerOutcome;
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 /** Public API of the {@code payments} module. */
@@ -18,4 +20,6 @@ public interface PaymentService {
     }
 
     Optional<PaymentView> findByReference(String paymentRef);
+
+    List<PaymentView> findCreatedBetween(Instant startInclusive, Instant endExclusive);
 }

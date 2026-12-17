@@ -10,4 +10,4 @@ import org.springframework.validation.annotation.Validated;
  */
 @Validated
 @ConfigurationProperties(prefix = "paylink.reconciliation")
-public record ReconciliationProperties(@NotBlank String cron) {}
+public record ReconciliationProperties(@NotBlank String cron, String settlementDir) {}

@@ -975,30 +975,39 @@ package notifications {
 
 ' ===================== reconciliation =====================
 package reconciliation {
-  class ReconciliationService {
-    +importFile(billerCode : String, file : InputStream) : SettlementFile
-    +reconcile(fileId : UUID) : List<ReconciliationDifference>
+  interface ReconciliationService <<public API>> {
+    +reconcile(billerCode : String, businessDate : LocalDate, fileName : String, csvStream : InputStream) : ReconciliationReportView
+    +findReportById(reportId : UUID) : Optional<ReconciliationReportView>
+    +findReports(businessDate : LocalDate, billerCode : String) : List<ReconciliationReportView>
   }
-  class SettlementFile {
+  class ReconciliationReport {
     +id : UUID
     +billerCode : String
     +businessDate : LocalDate
-    +importedAt : Instant
-  }
-  class SettlementRecord {
-    +id : UUID
-    +fileId : UUID
-    +paymentRef : String
-    +amount : Money
-    +billerStatus : String
+    +fileName : String
+    +totalSettlementRecords : int
+    +totalPaylinkRecords : int
+    +matchedCount : int
+    +mismatchCount : int
+    +status : ReportStatus
+    +createdAt : Instant
   }
   class ReconciliationDifference {
     +id : UUID
-    +fileId : UUID
     +paymentRef : String
-    +type : DifferenceType
-    +paylinkStatus : PaymentStatus
-    +reviewed : boolean
+    +billerReference : String
+    +differenceType : DifferenceType
+    +paylinkStatus : String
+    +billerStatus : String
+    +paylinkAmount : BigDecimal
+    +billerAmount : BigDecimal
+    +currency : String
+    +details : String
+    +createdAt : Instant
+  }
+  enum ReportStatus {
+    MATCHED
+    DISCREPANCIES_FOUND
   }
   enum DifferenceType {
     MISSING_IN_PAYLINK
@@ -1007,8 +1016,8 @@ package reconciliation {
     AMOUNT_MISMATCH
   }
 
-  SettlementFile "1" *-- "0..*" SettlementRecord
-  SettlementFile "1" *-- "0..*" ReconciliationDifference
+  ReconciliationReport "1" *-- "0..*" ReconciliationDifference
+  ReconciliationReport --> ReportStatus
   ReconciliationDifference --> DifferenceType
 }
 
