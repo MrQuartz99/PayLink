@@ -477,6 +477,34 @@ package payments {
     DECLINED
   }
 
+  class RetryTask <<domain>> {
+    +id : UUID
+    +paymentId : UUID
+    +paymentRef : String
+    +billerCode : String
+    +attempt : int
+    +runAt : Instant
+    +status : RetryTaskStatus
+    +scheduleFirst(...)
+    +advanceAfterNoAnswer(...) : Optional<RetryTask>
+  }
+
+  enum RetryTaskStatus {
+    PENDING
+    DONE
+    EXHAUSTED
+    CANCELLED
+  }
+
+  class RetryTaskWorker <<scheduled application>> {
+    +pollDueRetries() : void
+    +processDueTasks() : int
+  }
+
+  class BillerResultEventListener <<event listener>> {
+    +on(event : BillerResultReceived) : void
+  }
+
   class PaymentCompleted <<event>>
   class PaymentFailed <<event>>
   class PaymentRefunded <<event>>
@@ -501,7 +529,7 @@ package payments {
   PaymentOrchestrator ..> PaymentRefunded : publishes
 }
 
-' ===================== integration (Adapter + Factory + Command) =====================
+' ===================== integration (Adapter + Factory + Resilience + Callback) =====================
 package integration {
   interface BillerGateway <<public API / Adapter target>> {
     +billerCode() : String
@@ -510,14 +538,16 @@ package integration {
     +queryStatus(paymentRef : String) : BillPaymentResponse
   }
 
-  class BillerGatewayFactory <<Factory>> {
+  interface BillerGatewayFactory <<public API>> {
     +forBiller(billerCode : String) : BillerGateway
   }
 
-  class ElectroCoAdapter <<REST/JSON>>
-  class AquaCoAdapter <<SOAP/XML>>
-  class TopUpNetAdapter <<async REST>>
-  class NetCoBatchAdapter <<CSV batch, optional>>
+  class BillerGatewayFactoryImpl <<Spring component>>
+  class ElectroCoBillerGateway <<REST/JSON adapter>>
+  class AquaCoBillerGateway <<SOAP/XML adapter>>
+  class TopUpNetBillerGateway <<async REST adapter>>
+  class NetCoBillerGateway <<CSV batch adapter>>
+  class BillerResponseMapper <<protocol response mapping>>
 
   class BillPaymentResponse {
     +outcome : BillerOutcome
@@ -533,34 +563,85 @@ package integration {
     NO_ANSWER
   }
 
-  class TopUpNetCallbackController <<web>> {
-    +callback(body : TopUpNetCallback) : void
+  class BillerResilienceExecutor <<Resilience4j boundary>> {
+    +execute(billerCode, operation, fallback)
+    +executeHttp(billerCode, operation)
+  }
+  class BillerExecutorPools <<isolated worker pools>> {
+    +forBiller(billerCode) : ExecutorService
+    +close() : void
+  }
+  class IntegrationProperties <<configuration>> {
+    +billerTimeout : Duration
+    +executor : Executor
+    +billers : Map<String, BillerEndpoint>
   }
 
-  class RetryTask <<Command>> {
-    +id : UUID
+  class TopUpNetCallbackController <<REST endpoint>> {
+    +receive(timestamp, signature, rawBody) : ResponseEntity
+    -validSignature(..., timestampWindow) : boolean
+    -isFreshTimestamp(timestamp, window, now) : boolean
+  }
+  class TopUpNetCallbackService <<application service>> {
+    +accept(payload) : CallbackResult
+    +callbackAmount(value) : BigDecimal
+  }
+  class TopUpNetCallbackPayload <<request DTO>>
+  class BillerCallbackRow <<database row>> {
+    +eventId : String <<primary key>>
+    +paymentRef : String
+    +billerReference : String
+    +status : String
+    +amount : BigDecimal
+    +currency : String
+    +occurredAt : Instant
+    +receivedAt : Instant
+  }
+  class BillerResultReceived <<domain event>> {
     +paymentRef : String
     +billerCode : String
-    +attempt : int
-    +runAt : Instant
-    +execute() : BillPaymentResponse
-  }
-
-  class BillerResultReceived <<event>> {
-    +paymentRef : String
     +outcome : BillerOutcome
+    +billerReference : String
   }
 
-  BillerGateway <|.. ElectroCoAdapter
-  BillerGateway <|.. AquaCoAdapter
-  BillerGateway <|.. TopUpNetAdapter
-  BillerGateway <|.. NetCoBatchAdapter
-  BillerGatewayFactory --> "1..*" BillerGateway : creates / looks up
-  BillerGateway ..> BillPaymentResponse
+  BillerGatewayFactoryImpl ..|> BillerGatewayFactory
+  BillerGateway <|.. ElectroCoBillerGateway
+  BillerGateway <|.. AquaCoBillerGateway
+  BillerGateway <|.. TopUpNetBillerGateway
+  BillerGateway <|.. NetCoBillerGateway
+  BillerGatewayFactoryImpl --> "1..*" BillerGateway : Spring-injected adapters
+  ElectroCoBillerGateway ..> BillerResilienceExecutor
+  AquaCoBillerGateway ..> BillerResilienceExecutor
+  TopUpNetBillerGateway ..> BillerResilienceExecutor
+  NetCoBillerGateway ..> BillerResilienceExecutor
+  ElectroCoBillerGateway ..> BillerResponseMapper
+  AquaCoBillerGateway ..> BillerResponseMapper
+  TopUpNetBillerGateway ..> BillerResponseMapper
+  NetCoBillerGateway ..> BillerResponseMapper
+  BillerResilienceExecutor --> BillerExecutorPools : chooses biller-specific pool
+  BillerResilienceExecutor ..> TimeLimiterRegistry
+  BillerResilienceExecutor ..> BulkheadRegistry
+  BillerResilienceExecutor ..> CircuitBreakerRegistry
+  BillerExecutorPools ..> IntegrationProperties : builds one pool per biller
+  BillerResilienceExecutor ..> BillPaymentResponse
   BillPaymentResponse --> BillerOutcome
-  TopUpNetCallbackController ..> BillerResultReceived : publishes
-  RetryTask ..> BillerGatewayFactory : queryStatus
-  RetryTask ..> BillerResultReceived : publishes
+
+  TopUpNetCallbackController ..> IntegrationProperties : secret and timestamp window
+  TopUpNetCallbackController --> TopUpNetCallbackService : validated payload
+  TopUpNetCallbackService ..> JdbcTemplate : insert with ON CONFLICT
+  TopUpNetCallbackService --> BillerCallbackRow : persists event_id once
+  TopUpNetCallbackService ..> BillerResultReceived : publishes only on insert
+  TopUpNetCallbackService ..> BillerOutcome : maps SUCCESS / FAILED
+
+  note right of BillerCallbackRow
+    Stored in integration.biller_callback.
+    event_id is unique; same-payment duplicates
+    are acknowledged without publishing again.
+  end note
+  note right of BillerResilienceExecutor
+    Per-biller TimeLimiter, Bulkhead and CircuitBreaker.
+    A timeout becomes NO_ANSWER / UNKNOWN, not a refusal.
+  end note
 }
 
 ' ===================== fees (Strategy) =====================
@@ -994,7 +1075,12 @@ PaymentOrchestrator ..> CatalogService
 PaymentOrchestrator ..> FeeService
 PaymentOrchestrator ..> FraudCheckService
 PaymentOrchestrator ..> BillerGatewayFactory
-PaymentOrchestrator ..> BillerResultReceived : listens
+PaymentOrchestrator ..> RetryTask : schedules on UNKNOWN
+RetryTaskWorker ..> RetryTask : polls and advances
+RetryTaskWorker ..> BillerGatewayFactory : queries status
+RetryTaskWorker ..> PaymentService : applies confirmed / refused status
+BillerResultEventListener ..> BillerResultReceived : @EventListener
+BillerResultEventListener ..> PaymentService : delegates onBillerResult
 NotificationOutboxWriter ..> PaymentCompleted : listens
 ReconciliationService ..> PaymentService : onBillerResult
 VelocityRule ..> accounts.Customer : blocks for 10 min
