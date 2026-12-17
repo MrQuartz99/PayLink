@@ -178,7 +178,7 @@ export const router = createBrowserRouter([
           const { AdminCustomersPage } = await import('@/features/accounts/AdminCustomersPage')
           return {
             Component: () => (
-              <RequireRole roles={['ADMIN']}>
+              <RequireRole roles={['SUPPORT', 'ADMIN']}>
                 <AdminCustomersPage />
               </RequireRole>
             ),

@@ -104,7 +104,7 @@ export const NAV_ITEMS: NavItem[] = [
     path: '/admin/customers',
     label: 'Customers',
     icon: UserCheck,
-    roles: ['ADMIN'],
+    roles: ['SUPPORT', 'ADMIN'],
     group: 'Administration',
   },
   {

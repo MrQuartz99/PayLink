@@ -57,13 +57,13 @@ public interface PaymentJpaRepository extends JpaRepository<PaymentEntity, UUID>
             """
             SELECT p
             FROM PaymentEntity p
-            WHERE (:reference IS NULL OR LOWER(p.reference) LIKE LOWER(CONCAT('%', :reference, '%')))
+            WHERE (:referencePattern = '' OR LOWER(p.reference) LIKE :referencePattern)
               AND (:status IS NULL OR p.status = :status)
-              AND (:billerCode IS NULL OR UPPER(p.billerCode) = UPPER(:billerCode))
+              AND (:billerCode = '' OR UPPER(p.billerCode) = :billerCode)
             ORDER BY p.createdAt DESC
             """)
     List<PaymentEntity> search(
-            @Param("reference") String reference,
+            @Param("referencePattern") String referencePattern,
             @Param("status") PaymentStatus status,
             @Param("billerCode") String billerCode,
             Pageable pageable);
@@ -72,12 +72,12 @@ public interface PaymentJpaRepository extends JpaRepository<PaymentEntity, UUID>
             """
             SELECT COUNT(p)
             FROM PaymentEntity p
-            WHERE (:reference IS NULL OR LOWER(p.reference) LIKE LOWER(CONCAT('%', :reference, '%')))
+            WHERE (:referencePattern = '' OR LOWER(p.reference) LIKE :referencePattern)
               AND (:status IS NULL OR p.status = :status)
-              AND (:billerCode IS NULL OR UPPER(p.billerCode) = UPPER(:billerCode))
+              AND (:billerCode = '' OR UPPER(p.billerCode) = :billerCode)
             """)
     long countSearch(
-            @Param("reference") String reference,
+            @Param("referencePattern") String referencePattern,
             @Param("status") PaymentStatus status,
             @Param("billerCode") String billerCode);
 
