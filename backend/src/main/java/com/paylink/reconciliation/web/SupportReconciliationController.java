@@ -1,7 +1,6 @@
 package com.paylink.reconciliation.web;
 
-import com.paylink.audit.AuditEntry;
-import com.paylink.audit.AuditService;
+import com.paylink.audit.AdminActionPerformed;
 import com.paylink.reconciliation.ReconciliationReportView;
 import com.paylink.reconciliation.ReconciliationService;
 import com.paylink.shared.BusinessRuleException;
@@ -16,6 +15,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
@@ -39,13 +39,15 @@ import org.springframework.web.multipart.MultipartFile;
 public class SupportReconciliationController {
 
     private final ReconciliationService reconciliationService;
-    private final AuditService auditService;
+    private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
     public SupportReconciliationController(
-            ReconciliationService reconciliationService, AuditService auditService, Clock clock) {
+            ReconciliationService reconciliationService,
+            ApplicationEventPublisher eventPublisher,
+            Clock clock) {
         this.reconciliationService = reconciliationService;
-        this.auditService = auditService;
+        this.eventPublisher = eventPublisher;
         this.clock = clock;
     }
 
@@ -118,8 +120,8 @@ public class SupportReconciliationController {
                     "INVALID_SETTLEMENT_CSV", "Could not read uploaded file: " + ex.getMessage());
         }
         CurrentUser actor = CurrentUser.from(authentication);
-        auditService.record(
-                new AuditEntry(
+        eventPublisher.publishEvent(
+                new AdminActionPerformed(
                         actor.username(),
                         actor.role(),
                         "RECONCILIATION_IMPORTED",
