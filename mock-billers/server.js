@@ -1,8 +1,10 @@
-import { createHmac, randomUUID } from 'node:crypto'
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
 
 const PORT = Number(process.env.PORT ?? 9090)
 const CALLBACK_SECRET = process.env.TOPUPNET_CALLBACK_SECRET ?? 'local-dev-secret'
+const ELECTROCO_API_SECRET = process.env.ELECTROCO_API_SECRET ?? 'local-dev-secret'
+const ELECTROCO_REQUEST_TIMESTAMP_WINDOW_MS = Number(process.env.ELECTROCO_REQUEST_TIMESTAMP_WINDOW_MS ?? 300000)
 const controls = Object.fromEntries(
   ['electroco', 'aquaco', 'topupnet', 'netco'].map((name) => [
     name,
@@ -106,7 +108,87 @@ function controlResponse(response, service, action, body) {
   return json(response, 200, { service, action, updated: true })
 }
 
+function verifyElectroCoV2Signature(request, path, rawBody) {
+  const timestamp = request.headers['x-electroco-timestamp']
+  const suppliedSignature = request.headers['x-electroco-signature']
+  const timestampMs = Date.parse(timestamp ?? '')
+
+  if (!timestamp || !suppliedSignature || !Number.isFinite(timestampMs)) return false
+  if (Math.abs(Date.now() - timestampMs) > ELECTROCO_REQUEST_TIMESTAMP_WINDOW_MS) return false
+
+  // Sign the exact request target and raw body, including GET requests with an empty body.
+  const canonicalRequest = `${timestamp}.${request.method.toUpperCase()}.${path}.${rawBody}`
+  const expectedSignature = `sha256=${createHmac('sha256', ELECTROCO_API_SECRET).update(canonicalRequest, 'utf8').digest('hex')}`
+  const expected = Buffer.from(expectedSignature, 'utf8')
+  const supplied = Buffer.from(suppliedSignature, 'utf8')
+  return expected.length === supplied.length && timingSafeEqual(expected, supplied)
+}
+
+function electroCoV2Refusal(response, status, errorCode, message, paymentReference = undefined) {
+  return json(response, status, {
+    status: 'REFUSED',
+    ...(paymentReference ? { payment_reference: paymentReference } : {}),
+    error_code: errorCode,
+    message,
+  })
+}
+
 async function handleElectroCo(request, response, path, body) {
+  if (path.startsWith('/v2/') && !verifyElectroCoV2Signature(request, path, body)) {
+    return electroCoV2Refusal(response, 401, 'ELC_INVALID_SIGNATURE', 'Missing, invalid, or expired ElectroCo request signature')
+  }
+
+  if (path === '/v2/bills/inquire' && request.method === 'POST') {
+    const input = JSON.parse(body || '{}')
+    if (controls.electroco.errorCode) {
+      const code = controls.electroco.errorCode
+      controls.electroco.errorCode = null
+      return electroCoV2Refusal(response, controls.electroco.httpStatus, code, 'ElectroCo inquiry was refused')
+    }
+    if (!input.request_id || !input.service_code || !/^\d{11}$/.test(input.meter_id ?? '')) {
+      return electroCoV2Refusal(response, 422, 'ELC_INVALID_METER', 'A valid meter_id is required')
+    }
+    return json(response, 200, {
+      request_id: input.request_id,
+      biller_reference: `ELC-INQ-${++nextBillerReference}`,
+      meter_id: input.meter_id,
+      customer_name: 'Ahmed Mohamed Hassan',
+      amount_due_piasters: '35000',
+      billing_period: '2026-11',
+      due_date: '2026-12-20',
+    })
+  }
+
+  if (path === '/v2/bills/pay' && request.method === 'POST') {
+    const input = JSON.parse(body || '{}')
+    if (controls.electroco.errorCode) {
+      const code = controls.electroco.errorCode
+      controls.electroco.errorCode = null
+      return electroCoV2Refusal(response, controls.electroco.httpStatus, code, 'ElectroCo refused this payment', input.payment_reference)
+    }
+    if (!input.payment_reference || !input.service_code || !/^\d{11}$/.test(input.meter_id ?? '') || !/^\d+$/.test(input.amount_piasters ?? '')) {
+      return electroCoV2Refusal(response, 422, 'ELC_INVALID_REQUEST', 'Required v2 payment fields are missing or invalid', input.payment_reference)
+    }
+    const result = {
+      status: 'CONFIRMED',
+      payment_reference: input.payment_reference,
+      biller_reference: `ELC-TXN-${++nextBillerReference}`,
+      amount_piasters: String(input.amount_piasters),
+      processed_at: new Date().toISOString(),
+    }
+    payments.set(`electroco:${input.payment_reference}`, result)
+    return json(response, 200, result)
+  }
+
+  const v2StatusMatch = path.match(/^\/v2\/bills\/payments\/([^/]+)$/)
+  if (v2StatusMatch && request.method === 'GET') {
+    const paymentReference = decodeURIComponent(v2StatusMatch[1])
+    const result = payments.get(`electroco:${paymentReference}`)
+    return result
+      ? json(response, 200, result)
+      : electroCoV2Refusal(response, 404, 'ELC_PAYMENT_NOT_FOUND', 'Payment not found', paymentReference)
+  }
+
   if (path === '/v1/bills/inquire' && request.method === 'POST') {
     const input = JSON.parse(body || '{}')
     if (controls.electroco.errorCode) {

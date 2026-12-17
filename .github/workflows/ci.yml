@@ -57,6 +57,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Test mock billers
+        working-directory: mock-billers
+        run: npm test
+
       - name: Lint frontend
         run: npm run lint
 

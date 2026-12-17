@@ -94,6 +94,7 @@ paylink:
     billers:
       electroco:
         base-url: ${ELECTROCO_BILLER_URL:http://localhost:9090/electroco}
+        api-secret: ${ELECTROCO_API_SECRET:local-dev-secret}
       aquaco:
         base-url: ${AQUACO_BILLER_URL:http://localhost:9090/aquaco}
       topupnet:
