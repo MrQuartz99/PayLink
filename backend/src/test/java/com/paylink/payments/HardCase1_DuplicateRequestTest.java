@@ -99,7 +99,7 @@ class HardCase1_DuplicateRequestTest {
 
     @Test
     void duplicateRequestWithSameKeyProducesOnePaymentOneHoldAndSameResult() throws Exception {
-        stubElectroCoConfirm("350.00", 0);
+        stubElectroCoConfirm("35000", 0);
         TestCustomer customer = registerAndFundCustomer("1000.00");
         Money feeBefore =
                 walletService.balanceOf(paymentsProperties.feeIncomeWalletId()).available();
@@ -124,7 +124,7 @@ class HardCase1_DuplicateRequestTest {
         assertThat(duplicate).isEqualTo(first);
         assertThat(first.status()).isEqualTo(PaymentStatus.COMPLETED);
         assertThat(paymentRepository.countByCustomerId(customer.customerId())).isEqualTo(1L);
-        ELECTROCO_SERVER.verify(1, postRequestedFor(urlEqualTo("/v1/bills/pay")));
+        ELECTROCO_SERVER.verify(1, postRequestedFor(urlEqualTo("/v2/bills/pay")));
 
         WalletBalance balance = walletService.balanceOf(customer.walletId());
         assertThat(balance.available()).isEqualTo(Money.of("647.50"));
@@ -143,7 +143,7 @@ class HardCase1_DuplicateRequestTest {
 
     @Test
     void reusingIdempotencyKeyWithDifferentPayloadThrowsConflict409() throws Exception {
-        stubElectroCoConfirm("350.00", 0);
+        stubElectroCoConfirm("35000", 0);
         TestCustomer customer = registerAndFundCustomer("1000.00");
 
         BillInquiryView inquiry1 =
@@ -181,7 +181,7 @@ class HardCase1_DuplicateRequestTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_CONFLICT"));
 
-        ELECTROCO_SERVER.verify(1, postRequestedFor(urlEqualTo("/v1/bills/pay")));
+        ELECTROCO_SERVER.verify(1, postRequestedFor(urlEqualTo("/v2/bills/pay")));
         assertThat(paymentRepository.countByCustomerId(customer.customerId())).isEqualTo(1L);
     }
 
@@ -189,7 +189,7 @@ class HardCase1_DuplicateRequestTest {
     void concurrentDuplicateRequestsCreateOnlyOneHoldAndOneBillerCall() throws Exception {
         // Short biller latency ensures threads overlap across both the DB unique constraint
         // and the in-flight SENT_TO_BILLER window.
-        stubElectroCoConfirm("350.00", 80);
+        stubElectroCoConfirm("35000", 80);
         TestCustomer customer = registerAndFundCustomer("1000.00");
         Money feeBefore =
                 walletService.balanceOf(paymentsProperties.feeIncomeWalletId()).available();
@@ -240,7 +240,7 @@ class HardCase1_DuplicateRequestTest {
                     .extracting(PaymentView::status)
                     .isEqualTo(PaymentStatus.COMPLETED);
             assertThat(paymentRepository.countByCustomerId(customer.customerId())).isEqualTo(1L);
-            ELECTROCO_SERVER.verify(1, postRequestedFor(urlEqualTo("/v1/bills/pay")));
+            ELECTROCO_SERVER.verify(1, postRequestedFor(urlEqualTo("/v2/bills/pay")));
 
             WalletBalance balance = walletService.balanceOf(customer.walletId());
             assertThat(balance.available()).isEqualTo(Money.of("647.50"));
@@ -260,7 +260,7 @@ class HardCase1_DuplicateRequestTest {
 
     private void stubElectroCoConfirm(String amountDue, int payDelayMs) {
         ELECTROCO_SERVER.stubFor(
-                post(urlEqualTo("/v1/bills/inquire"))
+                post(urlEqualTo("/v2/bills/inquire"))
                         .willReturn(
                                 aResponse()
                                         .withStatus(200)
@@ -268,14 +268,14 @@ class HardCase1_DuplicateRequestTest {
                                         .withBody(
                                                 """
                                                 {
-                                                  "billerReference": "ELC-INQ-HC1",
-                                                  "customerName": "HC1 Customer",
-                                                  "amountDue": "%s"
+                                                  "biller_reference": "ELC-INQ-HC1",
+                                                  "customer_name": "HC1 Customer",
+                                                  "amount_due_piasters": "%s"
                                                 }
                                                 """
                                                         .formatted(amountDue))));
         ELECTROCO_SERVER.stubFor(
-                post(urlEqualTo("/v1/bills/pay"))
+                post(urlEqualTo("/v2/bills/pay"))
                         .willReturn(
                                 aResponse()
                                         .withFixedDelay(payDelayMs)
@@ -285,7 +285,7 @@ class HardCase1_DuplicateRequestTest {
                                                 """
                                                 {
                                                   "status": "CONFIRMED",
-                                                  "billerReference": "ELC-TXN-HC1",
+                                                  "biller_reference": "ELC-TXN-HC1",
                                                   "message": "Paid"
                                                 }
                                                 """)));

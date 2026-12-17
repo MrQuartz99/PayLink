@@ -81,24 +81,24 @@ class PaymentsApiIntegrationTest {
     @Test
     void fullInquiryPayIdempotencyAndHistoryFlowWorksOnPostgres() throws Exception {
         ELECTROCO_SERVER.stubFor(
-                post(urlEqualTo("/v1/bills/inquire"))
+                post(urlEqualTo("/v2/bills/inquire"))
                         .willReturn(
                                 aResponse()
                                         .withStatus(200)
                                         .withHeader("Content-Type", "application/json")
                                         .withBody(
                                                 """
-                                                {"billerReference":"ELC-INQ-99","customerName":"Omar Adel","amountDue":"350.00"}
+                                                {"biller_reference":"ELC-INQ-99","customer_name":"Omar Adel","amount_due_piasters":"35000"}
                                                 """)));
         ELECTROCO_SERVER.stubFor(
-                post(urlEqualTo("/v1/bills/pay"))
+                post(urlEqualTo("/v2/bills/pay"))
                         .willReturn(
                                 aResponse()
                                         .withStatus(200)
                                         .withHeader("Content-Type", "application/json")
                                         .withBody(
                                                 """
-                                                {"status":"CONFIRMED","billerReference":"ELC-TXN-99","message":"Paid"}
+                                                {"status":"CONFIRMED","biller_reference":"ELC-TXN-99","message":"Paid"}
                                                 """)));
 
         String phone = "01099887766";
@@ -185,7 +185,7 @@ class PaymentsApiIntegrationTest {
                 .andExpect(jsonPath("$.reference").value(paymentRef))
                 .andExpect(jsonPath("$.status").value("COMPLETED"));
 
-        ELECTROCO_SERVER.verify(1, postRequestedFor(urlEqualTo("/v1/bills/pay")));
+        ELECTROCO_SERVER.verify(1, postRequestedFor(urlEqualTo("/v2/bills/pay")));
 
         // 6. Reuse same Idempotency-Key with a second inquiry -> 409 Conflict
         MvcResult inq2Result =
@@ -245,24 +245,24 @@ class PaymentsApiIntegrationTest {
     @Test
     void agentCommissionSupportRefundApprovalAndAdminDashboardWorkOnRealModules() throws Exception {
         ELECTROCO_SERVER.stubFor(
-                post(urlEqualTo("/v1/bills/inquire"))
+                post(urlEqualTo("/v2/bills/inquire"))
                         .willReturn(
                                 aResponse()
                                         .withStatus(200)
                                         .withHeader("Content-Type", "application/json")
                                         .withBody(
                                                 """
-                                                {"billerReference":"ELC-INQ-AGT","customerName":"Mona Adel","amountDue":"350.00"}
+                                                {"biller_reference":"ELC-INQ-AGT","customer_name":"Mona Adel","amount_due_piasters":"35000"}
                                                 """)));
         ELECTROCO_SERVER.stubFor(
-                post(urlEqualTo("/v1/bills/pay"))
+                post(urlEqualTo("/v2/bills/pay"))
                         .willReturn(
                                 aResponse()
                                         .withStatus(200)
                                         .withHeader("Content-Type", "application/json")
                                         .withBody(
                                                 """
-                                                {"status":"CONFIRMED","billerReference":"ELC-TXN-AGT","message":"Paid"}
+                                                {"status":"CONFIRMED","biller_reference":"ELC-TXN-AGT","message":"Paid"}
                                                 """)));
 
         String phone = "010" + ThreadLocalRandom.current().nextInt(10_000_000, 100_000_000);
@@ -441,14 +441,14 @@ class PaymentsApiIntegrationTest {
     @Test
     void insufficientFundsPaymentPersistsRejectedWithoutRollbackError() throws Exception {
         ELECTROCO_SERVER.stubFor(
-                post(urlEqualTo("/v1/bills/inquire"))
+                post(urlEqualTo("/v2/bills/inquire"))
                         .willReturn(
                                 aResponse()
                                         .withStatus(200)
                                         .withHeader("Content-Type", "application/json")
                                         .withBody(
                                                 """
-                                                {"billerReference":"ELC-INQ-LOW","customerName":"Low Balance","amountDue":"350.00"}
+                                                {"biller_reference":"ELC-INQ-LOW","customer_name":"Low Balance","amount_due_piasters":"35000"}
                                                 """)));
 
         String phone = "010" + ThreadLocalRandom.current().nextInt(10_000_000, 100_000_000);
@@ -529,7 +529,7 @@ class PaymentsApiIntegrationTest {
                 .andExpect(jsonPath("$.reference").value(rejectedRef))
                 .andExpect(jsonPath("$.status").value("REJECTED"));
 
-        ELECTROCO_SERVER.verify(0, postRequestedFor(urlEqualTo("/v1/bills/pay")));
+        ELECTROCO_SERVER.verify(0, postRequestedFor(urlEqualTo("/v2/bills/pay")));
         mockMvc.perform(get("/api/v1/wallets/me").with(httpBasic(phone, password)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.available").value("10.00"))

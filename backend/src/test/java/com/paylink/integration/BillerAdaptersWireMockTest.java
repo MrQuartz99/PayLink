@@ -3,6 +3,8 @@ package com.paylink.integration;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.matching;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
@@ -11,6 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import com.github.tomakehurst.wiremock.stubbing.ServeEvent;
+import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import com.paylink.integration.application.BillerExecutorPools;
 import com.paylink.integration.application.BillerGatewayFactoryImpl;
 import com.paylink.integration.application.BillerResilienceExecutor;
@@ -25,9 +29,14 @@ import io.github.resilience4j.bulkhead.BulkheadRegistry;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import io.github.resilience4j.timelimiter.TimeLimiterConfig;
 import io.github.resilience4j.timelimiter.TimeLimiterRegistry;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.time.Duration;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,6 +44,8 @@ import org.springframework.web.client.RestClient;
 import tools.jackson.databind.json.JsonMapper;
 
 class BillerAdaptersWireMockTest {
+
+    private static final String ELECTROCO_API_SECRET = "local-dev-secret";
 
     private WireMockServer server;
     private BillerExecutorPools pools;
@@ -79,31 +90,45 @@ class BillerAdaptersWireMockTest {
     }
 
     @Test
-    void electroCoRestAdapterMapsInquiryAndPaymentResponses() {
+    void electroCoRestAdapterMapsInquiryAndPaymentResponses() throws GeneralSecurityException {
         server.stubFor(
-                post(urlEqualTo("/v1/bills/inquire"))
+                post(urlEqualTo("/v2/bills/inquire"))
                         .willReturn(
                                 aResponse()
                                         .withStatus(200)
                                         .withHeader("Content-Type", "application/json")
                                         .withBody(
                                                 """
-                                                {"billerReference":"ELC-INQ-1","customerName":"Ahmed Hassan","amountDue":"350.00"}
+                                                {"biller_reference":"ELC-INQ-1","customer_name":"Ahmed Hassan","amount_due_piasters":"35000"}
                                                 """)));
         server.stubFor(
-                post(urlEqualTo("/v1/bills/pay"))
+                post(urlEqualTo("/v2/bills/pay"))
                         .willReturn(
                                 aResponse()
                                         .withStatus(200)
                                         .withHeader("Content-Type", "application/json")
                                         .withBody(
                                                 """
-                                                {"status":"CONFIRMED","billerReference":"ELC-TXN-1","message":"Paid"}
+                                                {"status":"CONFIRMED","payment_reference":"PAY-1","biller_reference":"ELC-TXN-1","amount_piasters":"35000","message":"Paid"}
+                                                """)));
+        server.stubFor(
+                get(urlEqualTo("/v2/bills/payments/PAY-1"))
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(200)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                """
+                                                {"status":"CONFIRMED","payment_reference":"PAY-1","biller_reference":"ELC-TXN-1","amount_piasters":"35000","message":"Paid"}
                                                 """)));
 
         ElectroCoBillerGateway gateway =
                 new ElectroCoBillerGateway(
-                        RestClient.builder(), properties, resilience, objectMapper);
+                        RestClient.builder(),
+                        properties,
+                        resilience,
+                        objectMapper,
+                        ELECTROCO_API_SECRET);
 
         BillInquiryResponse inquiry =
                 gateway.inquire(
@@ -118,11 +143,32 @@ class BillerAdaptersWireMockTest {
                                 "ELECTRICITY_BILL",
                                 Map.of("meter_number", "12345678901"),
                                 Money.of("350.00")));
+        BillPaymentResponse status = gateway.queryStatus("PAY-1");
 
         assertEquals("350.00", inquiry.amountDue().toJson());
         assertEquals("Ahmed Hassan", inquiry.customerName());
         assertEquals(BillerOutcome.CONFIRMED, payment.outcome());
         assertEquals("ELC-TXN-1", payment.billerReference());
+        assertEquals(BillerOutcome.CONFIRMED, status.outcome());
+        assertEquals("ELC-TXN-1", status.billerReference());
+
+        server.verify(
+                postRequestedFor(urlEqualTo("/v2/bills/inquire"))
+                        .withRequestBody(containing("\"meter_id\":\"12345678901\""))
+                        .withHeader("X-ElectroCo-Timestamp", matching(".+"))
+                        .withHeader("X-ElectroCo-Signature", matching("sha256=[0-9a-f]{64}")));
+        server.verify(
+                postRequestedFor(urlEqualTo("/v2/bills/pay"))
+                        .withRequestBody(containing("\"amount_piasters\":\"35000\""))
+                        .withHeader("X-ElectroCo-Timestamp", matching(".+"))
+                        .withHeader("X-ElectroCo-Signature", matching("sha256=[0-9a-f]{64}")));
+        server.verify(
+                getRequestedFor(urlEqualTo("/v2/bills/payments/PAY-1"))
+                        .withHeader("X-ElectroCo-Timestamp", matching(".+"))
+                        .withHeader("X-ElectroCo-Signature", matching("sha256=[0-9a-f]{64}")));
+        assertValidElectroCoSignature("POST", "/v2/bills/inquire");
+        assertValidElectroCoSignature("POST", "/v2/bills/pay");
+        assertValidElectroCoSignature("GET", "/v2/bills/payments/PAY-1");
     }
 
     @Test
@@ -186,16 +232,20 @@ class BillerAdaptersWireMockTest {
     @Test
     void electroCoMapsOnlyItsOwnErrorCodes() {
         server.stubFor(
-                post(urlEqualTo("/v1/bills/pay"))
+                post(urlEqualTo("/v2/bills/pay"))
                         .willReturn(
                                 aResponse()
                                         .withStatus(422)
                                         .withHeader("Content-Type", "application/json")
                                         .withBody(
-                                                "{\"status\":\"REFUSED\",\"errorCode\":\"ELC_INVALID_METER\"}")));
+                                                "{\"status\":\"REFUSED\",\"error_code\":\"ELC_INVALID_METER\"}")));
         ElectroCoBillerGateway gateway =
                 new ElectroCoBillerGateway(
-                        RestClient.builder(), properties, resilience, objectMapper);
+                        RestClient.builder(),
+                        properties,
+                        resilience,
+                        objectMapper,
+                        ELECTROCO_API_SECRET);
 
         BillPaymentResponse result =
                 gateway.pay(
@@ -215,7 +265,11 @@ class BillerAdaptersWireMockTest {
                 new BillerGatewayFactoryImpl(
                         List.of(
                                 new ElectroCoBillerGateway(
-                                        RestClient.builder(), properties, resilience, objectMapper),
+                                        RestClient.builder(),
+                                        properties,
+                                        resilience,
+                                        objectMapper,
+                                        ELECTROCO_API_SECRET),
                                 new AquaCoBillerGateway(
                                         RestClient.builder(), properties, resilience),
                                 new TopUpNetBillerGateway(
@@ -293,13 +347,13 @@ class BillerAdaptersWireMockTest {
     @Test
     void electroCoTwelveSecondDelayReturnsNoAnswerAtTenSecondTimeout() {
         server.stubFor(
-                post(urlEqualTo("/v1/bills/pay"))
+                post(urlEqualTo("/v2/bills/pay"))
                         .willReturn(
                                 aResponse()
                                         .withFixedDelay(12_000)
                                         .withHeader("Content-Type", "application/json")
                                         .withBody(
-                                                "{\"status\":\"CONFIRMED\",\"billerReference\":\"ELC-SLOW\"}")));
+                                                "{\"status\":\"CONFIRMED\",\"payment_reference\":\"PAY-SLOW\",\"biller_reference\":\"ELC-SLOW\"}")));
         TimeLimiterConfig tenSecondLimit =
                 TimeLimiterConfig.custom()
                         .timeoutDuration(Duration.ofSeconds(10))
@@ -313,7 +367,11 @@ class BillerAdaptersWireMockTest {
                         pools);
         ElectroCoBillerGateway gateway =
                 new ElectroCoBillerGateway(
-                        RestClient.builder(), properties, tenSecondResilience, objectMapper);
+                        RestClient.builder(),
+                        properties,
+                        tenSecondResilience,
+                        objectMapper,
+                        ELECTROCO_API_SECRET);
 
         BillPaymentResponse result =
                 gateway.pay(
@@ -325,6 +383,30 @@ class BillerAdaptersWireMockTest {
 
         assertEquals(BillerOutcome.NO_ANSWER, result.outcome());
         assertEquals("BILLER_TIMEOUT", result.errorCode());
+    }
+
+    private void assertValidElectroCoSignature(String method, String path)
+            throws GeneralSecurityException {
+        LoggedRequest request =
+                server.getAllServeEvents().stream()
+                        .map(ServeEvent::getRequest)
+                        .filter(
+                                candidate ->
+                                        candidate.getMethod().getName().equals(method)
+                                                && candidate.getUrl().equals(path))
+                        .findFirst()
+                        .orElseThrow(() -> new AssertionError("Expected request was not recorded"));
+        String timestamp = request.getHeader("X-ElectroCo-Timestamp");
+        String canonical = timestamp + "." + method + "." + path + "." + request.getBodyAsString();
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(
+                new SecretKeySpec(
+                        ELECTROCO_API_SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        String expected =
+                "sha256="
+                        + HexFormat.of()
+                                .formatHex(mac.doFinal(canonical.getBytes(StandardCharsets.UTF_8)));
+        assertEquals(expected, request.getHeader("X-ElectroCo-Signature"));
     }
 
     private IntegrationProperties.BillerEndpoint endpoint() {
