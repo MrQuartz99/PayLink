@@ -131,7 +131,7 @@ paylink:
     # Hard cap for ?size= on the customer notification inbox (GET /api/v1/notifications).
     inbox-max-page-size: 50
   reconciliation:
-    cron: "0 0 2 * * *"  # TODO(D): proposed default, owner to confirm
+    cron: "0 0 2 * * *"  # 02:00 daily, decided in requirements.md section 5 row 8
     settlement-dir: ${PAYLINK_RECONCILIATION_DIR:./settlements}
 
 management:

@@ -6,6 +6,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useNotifications } from '@/features/notifications/api'
 import {
   groupByDay,
+  linksToPayment,
   templateTitle,
   timeFormat,
 } from '@/features/notifications/notificationLabels'
@@ -139,7 +140,7 @@ function NotificationRow({ notification }: { notification: NotificationDto }) {
           </time>
           {showStatus && <StatusBadge status={notification.status} />}
         </div>
-        {notification.paymentRef && (
+        {linksToPayment(notification) && (
           <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />
         )}
       </div>
@@ -149,7 +150,7 @@ function NotificationRow({ notification }: { notification: NotificationDto }) {
   const rowClass =
     'grid grid-cols-[48px_minmax(0,1fr)_auto] items-center gap-3.5 rounded-2xl px-2.5 py-2.5'
 
-  if (!notification.paymentRef) {
+  if (!linksToPayment(notification)) {
     return <div className={rowClass}>{content}</div>
   }
 

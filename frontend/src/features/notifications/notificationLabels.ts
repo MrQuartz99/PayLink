@@ -8,6 +8,13 @@ const TEMPLATE_TITLES: Record<string, string> = {
   TOP_UP_COMPLETED: 'Top-up completed',
 }
 
+/** Payment templates carry the payment reference; a top-up has no payment detail page. */
+const PAYMENT_TEMPLATES = new Set(['PAYMENT_COMPLETED', 'PAYMENT_FAILED', 'REFUND_COMPLETED'])
+
+export function linksToPayment(notification: NotificationDto): boolean {
+  return Boolean(notification.paymentRef) && PAYMENT_TEMPLATES.has(notification.templateCode)
+}
+
 /** Known template titles, or the code read as a sentence for codes added later. */
 export function templateTitle(code: string): string {
   const known = TEMPLATE_TITLES[code]
