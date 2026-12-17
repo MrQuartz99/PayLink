@@ -79,14 +79,14 @@ class AuditCoverageIntegrationTest {
     private void stubInquiry() {
         ELECTROCO_SERVER.stubFor(
                 com.github.tomakehurst.wiremock.client.WireMock.post(
-                                urlEqualTo("/v1/bills/inquire"))
+                                urlEqualTo("/v2/bills/inquire"))
                         .willReturn(
                                 aResponse()
                                         .withStatus(200)
                                         .withHeader("Content-Type", "application/json")
                                         .withBody(
                                                 """
-                                                {"billerReference":"ELC-INQ-NFR5","customerName":"Nfr Five","amountDue":"350.00"}
+                                                {"biller_reference":"ELC-INQ-NFR5","customer_name":"Nfr Five","amount_due_piasters":"35000"}
                                                 """)));
     }
 
@@ -193,14 +193,14 @@ class AuditCoverageIntegrationTest {
             stubInquiry();
             ELECTROCO_SERVER.stubFor(
                     com.github.tomakehurst.wiremock.client.WireMock.post(
-                                    urlEqualTo("/v1/bills/pay"))
+                                    urlEqualTo("/v2/bills/pay"))
                             .willReturn(
                                     aResponse()
                                             .withStatus(200)
                                             .withHeader("Content-Type", "application/json")
                                             .withBody(
                                                     """
-                                                    {"status":"CONFIRMED","billerReference":"ELC-TXN-NFR5","message":"Paid"}
+                                                    {"status":"CONFIRMED","biller_reference":"ELC-TXN-NFR5","message":"Paid"}
                                                     """)));
             String completedRef =
                     inquireAndPay(phone, password, "PAY-NFR5-OK-" + UUID.randomUUID());
@@ -210,14 +210,14 @@ class AuditCoverageIntegrationTest {
             stubInquiry();
             ELECTROCO_SERVER.stubFor(
                     com.github.tomakehurst.wiremock.client.WireMock.post(
-                                    urlEqualTo("/v1/bills/pay"))
+                                    urlEqualTo("/v2/bills/pay"))
                             .willReturn(
                                     aResponse()
                                             .withStatus(400)
                                             .withHeader("Content-Type", "application/json")
                                             .withBody(
                                                     """
-                                                    {"status":"REFUSED","errorCode":"ELC_AMOUNT_MISMATCH","message":"Amount mismatch"}
+                                                    {"status":"REFUSED","error_code":"ELC_AMOUNT_MISMATCH","message":"Amount mismatch"}
                                                     """)));
             inquireAndPay(phone, password, "PAY-NFR5-FAIL-" + UUID.randomUUID());
 

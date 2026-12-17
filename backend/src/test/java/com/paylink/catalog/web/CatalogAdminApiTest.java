@@ -82,14 +82,14 @@ class CatalogAdminApiTest {
         ELECTROCO_SERVER.resetAll();
         ELECTROCO_SERVER.stubFor(
                 com.github.tomakehurst.wiremock.client.WireMock.post(
-                                urlEqualTo("/v1/bills/inquire"))
+                                urlEqualTo("/v2/bills/inquire"))
                         .willReturn(
                                 aResponse()
                                         .withStatus(200)
                                         .withHeader("Content-Type", "application/json")
                                         .withBody(
                                                 """
-                                                {"billerReference":"ELC-INQ-1","customerName":"Omar Adel","amountDue":"350.00"}
+                                                {"biller_reference":"ELC-INQ-1","customer_name":"Omar Adel","amount_due_piasters":"35000"}
                                                 """)));
     }
 

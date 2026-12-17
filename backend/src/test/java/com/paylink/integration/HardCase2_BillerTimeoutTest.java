@@ -88,7 +88,7 @@ class HardCase2_BillerTimeoutTest {
     void hardCase2TimeoutKeepsFundsHeldAndRetryCompletesPayment() throws Exception {
         ELECTROCO_SERVER.stubFor(
                 com.github.tomakehurst.wiremock.client.WireMock.post(
-                                urlEqualTo("/v1/bills/inquire"))
+                                urlEqualTo("/v2/bills/inquire"))
                         .willReturn(
                                 aResponse()
                                         .withStatus(200)
@@ -96,13 +96,13 @@ class HardCase2_BillerTimeoutTest {
                                         .withBody(
                                                 """
                                                 {
-                                                  "billerReference": "ELC-INQ-HC2",
-                                                  "customerName": "HC2 Customer",
-                                                  "amountDue": "350.00"
+                                                  "biller_reference": "ELC-INQ-HC2",
+                                                  "customer_name": "HC2 Customer",
+                                                  "amount_due_piasters": "35000"
                                                 }
                                                 """)));
         ELECTROCO_SERVER.stubFor(
-                com.github.tomakehurst.wiremock.client.WireMock.post(urlEqualTo("/v1/bills/pay"))
+                com.github.tomakehurst.wiremock.client.WireMock.post(urlEqualTo("/v2/bills/pay"))
                         .willReturn(
                                 aResponse()
                                         .withFixedDelay(12_000)
@@ -112,14 +112,14 @@ class HardCase2_BillerTimeoutTest {
                                                 """
                                                 {
                                                   "status": "CONFIRMED",
-                                                  "billerReference": "ELC-TXN-HC2",
+                                                  "biller_reference": "ELC-TXN-HC2",
                                                   "message": "Payment confirmed after timeout"
                                                 }
                                                 """)));
         ELECTROCO_SERVER.stubFor(
                 com.github.tomakehurst.wiremock.client.WireMock.get(
                                 com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching(
-                                        "/v1/bills/payments/.*"))
+                                        "/v2/bills/payments/.*"))
                         .willReturn(
                                 aResponse()
                                         .withStatus(200)
@@ -128,7 +128,7 @@ class HardCase2_BillerTimeoutTest {
                                                 """
                                                 {
                                                   "status": "CONFIRMED",
-                                                  "billerReference": "ELC-TXN-HC2",
+                                                  "biller_reference": "ELC-TXN-HC2",
                                                   "message": "Payment confirmed by status query"
                                                 }
                                                 """)));
@@ -189,19 +189,19 @@ class HardCase2_BillerTimeoutTest {
                 .andExpect(jsonPath("$.payment.status").value("COMPLETED"));
         assertWallet(customer, "647.50", "0.00");
 
-        ELECTROCO_SERVER.verify(1, postRequestedFor(urlEqualTo("/v1/bills/pay")));
+        ELECTROCO_SERVER.verify(1, postRequestedFor(urlEqualTo("/v2/bills/pay")));
         ELECTROCO_SERVER.verify(
                 1,
                 getRequestedFor(
                         com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching(
-                                "/v1/bills/payments/.*")));
+                                "/v2/bills/payments/.*")));
     }
 
     @Test
     void electroCoOutageDoesNotOpenAquaCoCircuitBreakerOrBlockItsAdapter() {
         ELECTROCO_SERVER.stubFor(
                 com.github.tomakehurst.wiremock.client.WireMock.post(
-                                urlEqualTo("/v1/bills/inquire"))
+                                urlEqualTo("/v2/bills/inquire"))
                         .willReturn(
                                 aResponse()
                                         .withStatus(503)
@@ -209,7 +209,7 @@ class HardCase2_BillerTimeoutTest {
                                         .withBody(
                                                 """
                                                 {
-                                                  "errorCode": "ELC_UNAVAILABLE",
+                                                  "error_code": "ELC_UNAVAILABLE",
                                                   "message": "ElectroCo offline"
                                                 }
                                                 """)));
@@ -269,7 +269,7 @@ class HardCase2_BillerTimeoutTest {
         assertThat(circuitBreakerRegistry.circuitBreaker("aquaco").getState().name())
                 .isEqualTo("CLOSED");
 
-        ELECTROCO_SERVER.verify(5, postRequestedFor(urlEqualTo("/v1/bills/inquire")));
+        ELECTROCO_SERVER.verify(5, postRequestedFor(urlEqualTo("/v2/bills/inquire")));
         AQUACO_SERVER.verify(1, postRequestedFor(urlEqualTo("/soap")));
     }
 
