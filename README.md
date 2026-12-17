@@ -55,12 +55,14 @@ You do **not** need to install Maven.
    ```
    Open http://localhost:5173 and click any demo user chip (password: `demo`). Append `?scenario=empty` or `?scenario=error` to preview empty and error states.
 
-2. **Full stack (PostgreSQL + Backend):**
+2. **Full stack (PostgreSQL, RabbitMQ, mock billers, backend and frontend):**
    ```bash
    docker compose up -d --build
-   curl -u customer:demo http://localhost:8080/api/v1/billers
    ```
-   Swagger UI is at http://localhost:8080/swagger-ui.html. See [docs/conventions.md](docs/conventions.md) for API, database, and frontend conventions.
+   Open the React application at http://localhost:5173. Its `/api/*` and `/actuator/*` requests are
+   reverse-proxied to the backend container. The API is also available directly at
+   http://localhost:8080 and Swagger UI is at http://localhost:8080/swagger-ui.html. See
+   [docs/conventions.md](docs/conventions.md) for API, database, and frontend conventions.
 
 ### Demo users
 
@@ -75,7 +77,7 @@ You do **not** need to install Maven.
 git clone https://github.com/MrQuartz99/PayLink.git
 cd PayLink
 
-# Build and start PostgreSQL + the backend (http://localhost:8080)
+# Build and start the complete stack (frontend http://localhost:5173)
 docker compose up -d --build
 ```
 
@@ -150,6 +152,7 @@ and can be overridden with environment variables:
 | `DB_PASSWORD` | `paylink` | backend |
 | `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | `paylink` | docker compose |
 | `POSTGRES_PORT` | `5432` | docker compose (host port) |
+| `FRONTEND_PORT` | `5173` | frontend (host port) |
 
 To change them locally, copy `.env.example` to `.env` (git-ignored). These are local development values only.
 
