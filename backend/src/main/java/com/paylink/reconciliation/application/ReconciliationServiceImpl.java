@@ -13,6 +13,7 @@ import com.paylink.reconciliation.domain.ReconciliationReport;
 import com.paylink.reconciliation.domain.ReconciliationReportRepository;
 import com.paylink.reconciliation.domain.SettlementRecord;
 import com.paylink.reconciliation.domain.SettlementStatus;
+import com.paylink.shared.ConflictException;
 import java.io.InputStream;
 import java.time.Clock;
 import java.time.Instant;
@@ -67,6 +68,18 @@ public class ReconciliationServiceImpl implements ReconciliationService {
         Objects.requireNonNull(fileName, "fileName must not be null");
 
         String normalizedBiller = billerCode.trim().toUpperCase(Locale.ROOT);
+        String normalizedFileName = fileName.trim();
+        if (reportRepository.existsByBillerCodeAndBusinessDateAndFileName(
+                normalizedBiller, businessDate, normalizedFileName)) {
+            throw new ConflictException(
+                    "RECONCILIATION_ALREADY_EXISTS",
+                    "Reconciliation report already exists for biller="
+                            + normalizedBiller
+                            + ", businessDate="
+                            + businessDate
+                            + ", fileName="
+                            + normalizedFileName);
+        }
         List<SettlementRecord> settlementRecords = csvParser.parse(csvStream);
 
         Instant startOfDay = businessDate.atStartOfDay(ZoneOffset.UTC).toInstant();
@@ -89,7 +102,8 @@ public class ReconciliationServiceImpl implements ReconciliationService {
 
         for (SettlementRecord record : settlementRecords) {
             seenInSettlement.add(record.paymentRef());
-            PaymentView payment = resolvePayment(record.paymentRef(), paylinkByRef);
+            PaymentView payment =
+                    resolvePayment(record.paymentRef(), normalizedBiller, paylinkByRef);
             if (payment == null) {
                 differences.add(
                         new ReconciliationDifference(
@@ -186,7 +200,7 @@ public class ReconciliationServiceImpl implements ReconciliationService {
                         UUID.randomUUID(),
                         normalizedBiller,
                         businessDate,
-                        fileName.trim(),
+                        normalizedFileName,
                         settlementRecords.size(),
                         dayPayments.size(),
                         matchedCount,
@@ -221,12 +235,16 @@ public class ReconciliationServiceImpl implements ReconciliationService {
                 .toList();
     }
 
-    private PaymentView resolvePayment(String paymentRef, Map<String, PaymentView> paylinkByRef) {
+    private PaymentView resolvePayment(
+            String paymentRef, String normalizedBiller, Map<String, PaymentView> paylinkByRef) {
         PaymentView inDay = paylinkByRef.get(paymentRef);
         if (inDay != null) {
             return inDay;
         }
-        return paymentService.findByReference(paymentRef).orElse(null);
+        return paymentService
+                .findByReference(paymentRef)
+                .filter(p -> normalizedBiller.equalsIgnoreCase(p.billerCode()))
+                .orElse(null);
     }
 
     private static boolean statusesMatch(

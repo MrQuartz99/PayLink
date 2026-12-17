@@ -99,6 +99,9 @@ public class SupportReconciliationController {
     @ApiResponse(responseCode = "400", description = "Invalid CSV or parameters")
     @ApiResponse(responseCode = "401", description = "Authentication required")
     @ApiResponse(responseCode = "403", description = "SUPPORT or ADMIN role required")
+    @ApiResponse(
+            responseCode = "409",
+            description = "Settlement file already reconciled for this biller and business date")
     public ReconciliationReportView importSettlementCsv(
             Authentication authentication,
             @RequestParam String billerCode,

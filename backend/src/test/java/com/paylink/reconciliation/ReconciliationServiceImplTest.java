@@ -1,6 +1,7 @@
 package com.paylink.reconciliation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.paylink.payments.FakePaymentService;
 import com.paylink.payments.PaymentStatus;
@@ -11,6 +12,7 @@ import com.paylink.reconciliation.application.ReconciliationServiceImpl;
 import com.paylink.reconciliation.application.SettlementCsvParser;
 import com.paylink.reconciliation.domain.ReconciliationReport;
 import com.paylink.reconciliation.domain.ReconciliationReportRepository;
+import com.paylink.shared.ConflictException;
 import com.paylink.shared.Money;
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
@@ -134,6 +136,70 @@ class ReconciliationServiceImplTest {
         assertThat(reports).hasSize(1);
         assertThat(reports.get(0).status()).isEqualTo(ReportStatus.MATCHED);
         assertThat(reports.get(0).matchedCount()).isEqualTo(1);
+
+        // Re-running the job with the same already-reconciled file skips cleanly without error.
+        job.runNightlyReconciliation();
+        assertThat(service.findReports(BUSINESS_DATE, "ELECTROCO")).hasSize(1);
+    }
+
+    @Test
+    void duplicateReconcileThrowsConflict() {
+        paymentService.preset(payment("PAY-1", "ELECTROCO", "350.00", PaymentStatus.COMPLETED));
+        String csv =
+                "payment_ref,biller_reference,meter_number,amount,currency,status,settled_at\n"
+                        + "PAY-1,ELC-1,12345,350.00,EGP,SETTLED,2026-12-08T10:15:02Z\n";
+
+        service.reconcile(
+                "ELECTROCO",
+                BUSINESS_DATE,
+                "electroco-2026-12-08.csv",
+                new ByteArrayInputStream(csv.getBytes(StandardCharsets.UTF_8)));
+
+        assertThatThrownBy(
+                        () ->
+                                service.reconcile(
+                                        "electroco",
+                                        BUSINESS_DATE,
+                                        "electroco-2026-12-08.csv",
+                                        new ByteArrayInputStream(
+                                                csv.getBytes(StandardCharsets.UTF_8))))
+                .isInstanceOf(ConflictException.class);
+    }
+
+    @Test
+    void fallbackFindByReferenceIgnoresPaymentsFromOtherBillers() {
+        // Payment belongs to AQUACO on an earlier day, not ELECTROCO.
+        paymentService.preset(
+                new PaymentView(
+                        UUID.randomUUID(),
+                        "PAY-OTHER-BILLER",
+                        UUID.randomUUID(),
+                        null,
+                        UUID.randomUUID(),
+                        "AQUACO",
+                        Money.of("100.00"),
+                        Money.of("2.50"),
+                        Money.of("102.50"),
+                        PaymentStatus.COMPLETED,
+                        CREATED_AT.minusSeconds(86_400 * 2L),
+                        CREATED_AT.minusSeconds(86_400 * 2L)));
+
+        String csv =
+                "payment_ref,biller_reference,meter_number,amount,currency,status,settled_at\n"
+                        + "PAY-OTHER-BILLER,ELC-99,111,100.00,EGP,SETTLED,2026-12-08T10:00:00Z\n";
+
+        ReconciliationReportView report =
+                service.reconcile(
+                        "ELECTROCO",
+                        BUSINESS_DATE,
+                        "electroco-2026-12-08.csv",
+                        new ByteArrayInputStream(csv.getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(report.status()).isEqualTo(ReportStatus.DISCREPANCIES_FOUND);
+        assertThat(report.differences())
+                .singleElement()
+                .extracting(ReconciliationDifferenceView::differenceType)
+                .isEqualTo(DifferenceType.MISSING_IN_PAYLINK);
     }
 
     private static PaymentView payment(
@@ -180,6 +246,17 @@ class ReconciliationServiceImplTest {
                                             || billerCode.isBlank()
                                             || r.billerCode().equalsIgnoreCase(billerCode))
                     .toList();
+        }
+
+        @Override
+        public boolean existsByBillerCodeAndBusinessDateAndFileName(
+                String billerCode, LocalDate businessDate, String fileName) {
+            return store.values().stream()
+                    .anyMatch(
+                            r ->
+                                    r.billerCode().equalsIgnoreCase(billerCode)
+                                            && r.businessDate().equals(businessDate)
+                                            && r.fileName().equals(fileName));
         }
     }
 }

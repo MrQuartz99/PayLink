@@ -332,31 +332,34 @@ package "notifications" {
 
 ' ===================== reconciliation =====================
 package "reconciliation" {
-  entity settlement_file {
+  entity reconciliation_report {
     * id : UUID <<PK>>
     --
-    * biller_code : VARCHAR(20)
+    * biller_code : VARCHAR(64)
     * business_date : DATE
-    * imported_at : TIMESTAMPTZ
-  }
-
-  entity settlement_record {
-    * id : UUID <<PK>>
-    --
-    * file_id : UUID <<FK>>
-    * payment_ref : VARCHAR(40)
-    * amount : NUMERIC(19,2)
-    * biller_status : VARCHAR(20)
+    * file_name : VARCHAR(255)
+    * total_settlement_records : INT
+    * total_paylink_records : INT
+    * matched_count : INT
+    * mismatch_count : INT
+    * status : VARCHAR(32)  ' MATCHED | DISCREPANCIES_FOUND
+    * created_at : TIMESTAMPTZ
   }
 
   entity reconciliation_difference {
     * id : UUID <<PK>>
     --
-    * file_id : UUID <<FK>>
-    * payment_ref : VARCHAR(40)
-    * type : VARCHAR(25)  ' MISSING_IN_PAYLINK | MISSING_IN_SETTLEMENT | STATUS_MISMATCH | AMOUNT_MISMATCH
-    paylink_status : VARCHAR(15)
-    * reviewed : BOOLEAN
+    * report_id : UUID <<FK>>
+    * payment_ref : VARCHAR(80)
+    biller_reference : VARCHAR(120)
+    * difference_type : VARCHAR(32)  ' MISSING_IN_PAYLINK | MISSING_IN_SETTLEMENT | STATUS_MISMATCH | AMOUNT_MISMATCH
+    paylink_status : VARCHAR(32)
+    biller_status : VARCHAR(32)
+    paylink_amount : NUMERIC(19,2)
+    biller_amount : NUMERIC(19,2)
+    currency : VARCHAR(3)
+    details : VARCHAR(500)
+    * created_at : TIMESTAMPTZ
   }
 }
 
@@ -395,8 +398,7 @@ payment ||--o| refund_request
 payment ||--o{ retry_task
 fee_rule ||--o{ fee_tier
 notification_template ||--o{ notification_delivery : "code + channel"
-settlement_file ||--o{ settlement_record
-settlement_file ||--o{ reconciliation_difference
+reconciliation_report ||--o{ reconciliation_difference
 
 ' ---------- references across modules (by id, no direct reads) ----------
 payment }o..|| wallet : payer_wallet_id

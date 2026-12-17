@@ -1,12 +1,14 @@
 package com.paylink.reconciliation.application;
 
 import com.paylink.reconciliation.ReconciliationService;
+import com.paylink.shared.ConflictException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Locale;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
@@ -49,7 +51,7 @@ public class NightlyReconciliationJob {
             return;
         }
 
-        LocalDate businessDate = LocalDate.now(clock).minusDays(1);
+        LocalDate businessDate = LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC).minusDays(1);
         String dateSuffix = businessDate.toString();
 
         try (Stream<Path> files = Files.walk(baseDir, 2)) {
@@ -76,6 +78,8 @@ public class NightlyReconciliationJob {
         try (InputStream in = Files.newInputStream(file)) {
             reconciliationService.reconcile(
                     billerCode, businessDate, file.getFileName().toString(), in);
+        } catch (ConflictException ex) {
+            log.debug("Settlement file {} already reconciled; skipping", file);
         } catch (Exception ex) {
             log.error("Failed reconciling settlement file {}", file, ex);
         }

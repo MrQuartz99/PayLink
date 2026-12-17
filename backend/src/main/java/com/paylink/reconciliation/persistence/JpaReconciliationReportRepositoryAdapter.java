@@ -5,6 +5,7 @@ import com.paylink.reconciliation.domain.ReconciliationReport;
 import com.paylink.reconciliation.domain.ReconciliationReportRepository;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Repository;
@@ -63,10 +64,34 @@ public class JpaReconciliationReportRepositoryAdapter implements ReconciliationR
     @Override
     public List<ReconciliationReport> findByFilters(LocalDate businessDate, String billerCode) {
         String normalizedBiller =
-                (billerCode == null || billerCode.isBlank()) ? null : billerCode.trim();
-        return jpaRepository.findByFilters(businessDate, normalizedBiller).stream()
-                .map(JpaReconciliationReportRepositoryAdapter::toDomain)
-                .toList();
+                (billerCode == null || billerCode.isBlank())
+                        ? null
+                        : billerCode.trim().toUpperCase(Locale.ROOT);
+        List<ReconciliationReportEntity> entities;
+        if (businessDate != null && normalizedBiller != null) {
+            entities =
+                    jpaRepository
+                            .findByBusinessDateAndBillerCodeOrderByBusinessDateDescCreatedAtDesc(
+                                    businessDate, normalizedBiller);
+        } else if (businessDate != null) {
+            entities =
+                    jpaRepository.findByBusinessDateOrderByBusinessDateDescCreatedAtDesc(
+                            businessDate);
+        } else if (normalizedBiller != null) {
+            entities =
+                    jpaRepository.findByBillerCodeOrderByBusinessDateDescCreatedAtDesc(
+                            normalizedBiller);
+        } else {
+            entities = jpaRepository.findAllByOrderByBusinessDateDescCreatedAtDesc();
+        }
+        return entities.stream().map(JpaReconciliationReportRepositoryAdapter::toDomain).toList();
+    }
+
+    @Override
+    public boolean existsByBillerCodeAndBusinessDateAndFileName(
+            String billerCode, LocalDate businessDate, String fileName) {
+        return jpaRepository.existsByBillerCodeAndBusinessDateAndFileName(
+                billerCode, businessDate, fileName);
     }
 
     private static ReconciliationReport toDomain(ReconciliationReportEntity entity) {

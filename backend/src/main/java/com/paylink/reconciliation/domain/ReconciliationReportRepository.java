@@ -13,4 +13,7 @@ public interface ReconciliationReportRepository {
     Optional<ReconciliationReport> findById(UUID id);
 
     List<ReconciliationReport> findByFilters(LocalDate businessDate, String billerCode);
+
+    boolean existsByBillerCodeAndBusinessDateAndFileName(
+            String billerCode, LocalDate businessDate, String fileName);
 }
