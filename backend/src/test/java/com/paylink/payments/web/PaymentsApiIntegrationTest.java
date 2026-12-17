@@ -13,6 +13,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.paylink.TestcontainersConfiguration;
+import com.paylink.accounts.LedgerEntryType;
+import com.paylink.accounts.WalletService;
+import com.paylink.audit.AdminActionPerformed;
+import com.paylink.shared.Money;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -23,6 +29,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.event.ApplicationEvents;
+import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.JsonNode;
@@ -30,12 +38,16 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * End-to-end MockMvc + Testcontainers PostgreSQL + WireMock integration test for FR-8, FR-9, FR-10,
- * and FR-12 on real modules.
+ * FR-12, FR-17, FR-20, FR-27, and FR-29 on real modules.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(TestcontainersConfiguration.class)
+@RecordApplicationEvents
 class PaymentsApiIntegrationTest {
+
+    private static final UUID DEMO_AGENT_ID =
+            UUID.fromString("33333333-0000-4000-8000-000000000002");
 
     private static final WireMockServer ELECTROCO_SERVER = startWireMock();
 
@@ -58,6 +70,8 @@ class PaymentsApiIntegrationTest {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
+    @Autowired private WalletService walletService;
+    @Autowired private ApplicationEvents applicationEvents;
 
     @BeforeEach
     void resetStubs() {
@@ -226,5 +240,299 @@ class PaymentsApiIntegrationTest {
                 .andExpect(jsonPath("$.events[1].status").value("FUNDS_HELD"))
                 .andExpect(jsonPath("$.events[2].status").value("SENT_TO_BILLER"))
                 .andExpect(jsonPath("$.events[3].status").value("COMPLETED"));
+    }
+
+    @Test
+    void agentCommissionSupportRefundApprovalAndAdminDashboardWorkOnRealModules() throws Exception {
+        ELECTROCO_SERVER.stubFor(
+                post(urlEqualTo("/v1/bills/inquire"))
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(200)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                """
+                                                {"billerReference":"ELC-INQ-AGT","customerName":"Mona Adel","amountDue":"350.00"}
+                                                """)));
+        ELECTROCO_SERVER.stubFor(
+                post(urlEqualTo("/v1/bills/pay"))
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(200)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                """
+                                                {"status":"CONFIRMED","billerReference":"ELC-TXN-AGT","message":"Paid"}
+                                                """)));
+
+        String phone = "010" + ThreadLocalRandom.current().nextInt(10_000_000, 100_000_000);
+        String password = "Password123!";
+        MvcResult reg =
+                mockMvc.perform(
+                                org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                                        .post("/api/v1/customers")
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(
+                                                """
+                                                {
+                                                  "fullName": "Mona Adel",
+                                                  "phone": "%s",
+                                                  "email": "mona-%s@paylink.local",
+                                                  "password": "%s"
+                                                }
+                                                """
+                                                        .formatted(
+                                                                phone,
+                                                                UUID.randomUUID(),
+                                                                password)))
+                        .andExpect(status().isCreated())
+                        .andReturn();
+        String customerId =
+                objectMapper
+                        .readTree(reg.getResponse().getContentAsString())
+                        .get("customerId")
+                        .asString();
+
+        UUID agentWalletId = walletService.walletIdOf(DEMO_AGENT_ID);
+        // Demo agent starts with 0.00 opening balance; fund agent wallet before paying.
+        walletService.credit(
+                agentWalletId,
+                Money.of("1000.00"),
+                LedgerEntryType.TOP_UP,
+                "AGT-IT-FUND-" + UUID.randomUUID());
+        Money agentBefore = walletService.balanceOf(agentWalletId).available();
+
+        // 1. Agent inquires and pays on behalf of the customer (350.00 + 2.50 = 352.50; 40%
+        // commission = 1.00)
+        MvcResult inqResult =
+                mockMvc.perform(
+                                org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                                        .post("/api/v1/agent/payments/inquiries")
+                                        .with(httpBasic("agent", "demo"))
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(
+                                                """
+                                                {
+                                                  "customerId": "%s",
+                                                  "serviceId": "22222222-0000-4000-8000-000000000001",
+                                                  "inputs": { "meter_number": "12345678901" }
+                                                }
+                                                """
+                                                        .formatted(customerId)))
+                        .andExpect(status().isOk())
+                        .andReturn();
+        String inquiryId =
+                objectMapper
+                        .readTree(inqResult.getResponse().getContentAsString())
+                        .get("inquiryId")
+                        .asString();
+
+        MvcResult payResult =
+                mockMvc.perform(
+                                org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                                        .post("/api/v1/agent/payments")
+                                        .with(httpBasic("agent", "demo"))
+                                        .header("Idempotency-Key", "AGT-IT-" + UUID.randomUUID())
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(
+                                                """
+                                                {
+                                                  "customerId": "%s",
+                                                  "inquiryId": "%s"
+                                                }
+                                                """
+                                                        .formatted(customerId, inquiryId)))
+                        .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.status").value("COMPLETED"))
+                        .andExpect(jsonPath("$.commissionEarned").value("1.00"))
+                        .andReturn();
+        String paymentRef =
+                objectMapper
+                        .readTree(payResult.getResponse().getContentAsString())
+                        .get("reference")
+                        .asString();
+
+        Money agentAfterPay = walletService.balanceOf(agentWalletId).available();
+        assertThat(agentAfterPay)
+                .isEqualTo(agentBefore.subtract(Money.of("352.50")).add(Money.of("1.00")));
+
+        // 2. Customer submits refund request; Support approves twice -> credited once, payment
+        // stays COMPLETED
+        mockMvc.perform(
+                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+                                        "/api/v1/payments/" + paymentRef + "/refunds")
+                                .with(httpBasic(phone, password))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"reason\":\"Wrong meter entered at terminal\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PENDING"));
+
+        MvcResult firstApprove =
+                mockMvc.perform(
+                                org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                                        .post(
+                                                "/api/v1/support/payments/"
+                                                        + paymentRef
+                                                        + "/refunds/approve")
+                                        .with(httpBasic("support", "demo"))
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content("{\"reason\":\"Verified with biller\"}"))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.status").value("APPROVED"))
+                        .andReturn();
+        String refundRequestId =
+                objectMapper
+                        .readTree(firstApprove.getResponse().getContentAsString())
+                        .get("id")
+                        .asString();
+
+        // Second approval is idempotent and does not double-credit or double-audit.
+        mockMvc.perform(
+                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+                                        "/api/v1/support/payments/"
+                                                + paymentRef
+                                                + "/refunds/approve")
+                                .with(httpBasic("support", "demo"))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"reason\":\"Retry click\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"));
+
+        Money agentAfterRefund = walletService.balanceOf(agentWalletId).available();
+        assertThat(agentAfterRefund).isEqualTo(agentAfterPay.add(Money.of("352.50")));
+
+        long auditEvents =
+                applicationEvents.stream(AdminActionPerformed.class)
+                        .filter(
+                                e ->
+                                        "REFUND_APPROVED".equals(e.action())
+                                                && refundRequestId.equals(e.entityId()))
+                        .count();
+        assertThat(auditEvents).isEqualTo(1L);
+
+        // 3. Support search (unfiltered & filtered) & detail show COMPLETED + APPROVED refund;
+        // Admin dashboard returns real totals
+        mockMvc.perform(get("/api/v1/support/payments").with(httpBasic("support", "demo")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isArray());
+
+        mockMvc.perform(
+                        get("/api/v1/support/payments")
+                                .param("reference", paymentRef)
+                                .with(httpBasic("support", "demo")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].reference").value(paymentRef))
+                .andExpect(jsonPath("$.items[0].status").value("COMPLETED"));
+
+        mockMvc.perform(
+                        get("/api/v1/support/payments/" + paymentRef)
+                                .with(httpBasic("support", "demo")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.payment.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.refundRequest.status").value("APPROVED"));
+
+        mockMvc.perform(get("/api/v1/admin/dashboard").with(httpBasic("admin", "demo")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paymentsToday").isNumber())
+                .andExpect(jsonPath("$.feesEarned").isString())
+                .andExpect(jsonPath("$.commissionsPaid").isString());
+    }
+
+    @Test
+    void insufficientFundsPaymentPersistsRejectedWithoutRollbackError() throws Exception {
+        ELECTROCO_SERVER.stubFor(
+                post(urlEqualTo("/v1/bills/inquire"))
+                        .willReturn(
+                                aResponse()
+                                        .withStatus(200)
+                                        .withHeader("Content-Type", "application/json")
+                                        .withBody(
+                                                """
+                                                {"billerReference":"ELC-INQ-LOW","customerName":"Low Balance","amountDue":"350.00"}
+                                                """)));
+
+        String phone = "010" + ThreadLocalRandom.current().nextInt(10_000_000, 100_000_000);
+        String password = "Password123!";
+        mockMvc.perform(
+                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+                                        "/api/v1/customers")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                        {
+                                          "fullName": "Low Balance Customer",
+                                          "phone": "%s",
+                                          "email": "low-%s@paylink.local",
+                                          "password": "%s"
+                                        }
+                                        """
+                                                .formatted(phone, UUID.randomUUID(), password)))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(
+                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+                                        "/api/v1/wallets/me/top-ups")
+                                .with(httpBasic(phone, password))
+                                .header("Idempotency-Key", "LOW-TOPUP-" + UUID.randomUUID())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"amount\":\"10.00\"}"))
+                .andExpect(status().isCreated());
+
+        MvcResult inqResult =
+                mockMvc.perform(
+                                org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                                        .post("/api/v1/payments/inquiries")
+                                        .with(httpBasic(phone, password))
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(
+                                                """
+                                                {
+                                                  "serviceId": "22222222-0000-4000-8000-000000000001",
+                                                  "inputs": { "meter_number": "12345678901" }
+                                                }
+                                                """))
+                        .andExpect(status().isOk())
+                        .andReturn();
+        String inquiryId =
+                objectMapper
+                        .readTree(inqResult.getResponse().getContentAsString())
+                        .get("inquiryId")
+                        .asString();
+
+        String idemKey = "LOW-PAY-" + UUID.randomUUID();
+        MvcResult payResult =
+                mockMvc.perform(
+                                org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                                        .post("/api/v1/payments")
+                                        .with(httpBasic(phone, password))
+                                        .header("Idempotency-Key", idemKey)
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content("{\"inquiryId\":\"" + inquiryId + "\"}"))
+                        .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.status").value("REJECTED"))
+                        .andReturn();
+        String rejectedRef =
+                objectMapper
+                        .readTree(payResult.getResponse().getContentAsString())
+                        .get("reference")
+                        .asString();
+
+        // Replay with the same Idempotency-Key returns the same REJECTED payment cleanly.
+        mockMvc.perform(
+                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+                                        "/api/v1/payments")
+                                .with(httpBasic(phone, password))
+                                .header("Idempotency-Key", idemKey)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"inquiryId\":\"" + inquiryId + "\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.reference").value(rejectedRef))
+                .andExpect(jsonPath("$.status").value("REJECTED"));
+
+        ELECTROCO_SERVER.verify(0, postRequestedFor(urlEqualTo("/v1/bills/pay")));
+        mockMvc.perform(get("/api/v1/wallets/me").with(httpBasic(phone, password)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.available").value("10.00"))
+                .andExpect(jsonPath("$.held").value("0.00"));
     }
 }

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { AlertCircle, ArrowRight, Eye, EyeOff, ShieldCheck } from 'lucide-react'
 import { useForm } from 'react-hook-form'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { z } from 'zod'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -41,6 +41,8 @@ const HERO_GRADIENT =
 export function LoginPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
+  // Set by RegisterPage after a successful sign-up (router state, never the URL).
+  const registeredUsername = (useLocation().state as { username?: string } | null)?.username
   const [showPassword, setShowPassword] = useState(false)
   const [loginError, setLoginError] = useState<string | null>(null)
   const useMocks = import.meta.env.VITE_USE_MOCKS === 'true'
@@ -52,7 +54,7 @@ export function LoginPage() {
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { username: '', password: '' },
+    defaultValues: { username: registeredUsername ?? '', password: '' },
   })
 
   function fillDemoAccount(username: string) {

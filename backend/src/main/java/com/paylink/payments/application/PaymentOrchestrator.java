@@ -191,6 +191,8 @@ public class PaymentOrchestrator implements PaymentService {
                             status -> preparePayment(cmd, idempotencyKey, requestHash));
         } catch (DataIntegrityViolationException ex) {
             return replayAfterDuplicateKey(idempotencyKey, requestHash, ex);
+        } catch (InsufficientFundsException ex) {
+            return recordInsufficientFundsRejection(cmd, idempotencyKey, requestHash, ex);
         }
 
         if (prepared.result() != null) {
@@ -285,14 +287,9 @@ public class PaymentOrchestrator implements PaymentService {
                 new IdempotencyRecord(
                         UUID.randomUUID(), idempotencyKey, requestHash, payment.id(), now));
 
-        UUID holdId;
-        try {
-            holdId = walletService.hold(payerWalletId, inquiry.total(), payment.reference());
-        } catch (InsufficientFundsException ex) {
-            payment.reject(ex.getMessage(), now);
-            paymentRepository.save(payment);
-            return PreparedPayment.finished(toResult(payment));
-        }
+        // Do not swallow InsufficientFundsException inside this transaction: WalletService.hold is
+        // @Transactional and marks the shared transaction rollback-only on RuntimeException.
+        UUID holdId = walletService.hold(payerWalletId, inquiry.total(), payment.reference());
 
         payment.markFundsHeld(holdId, now);
         payment.markSentToBiller(now);
@@ -313,6 +310,90 @@ public class PaymentOrchestrator implements PaymentService {
             return toResult(payment);
         }
         applyBillerOutcome(payment, billerResponse, clock.instant());
+        return toResult(payment);
+    }
+
+    private PaymentResult recordInsufficientFundsRejection(
+            PayCommand cmd,
+            String idempotencyKey,
+            String requestHash,
+            InsufficientFundsException ex) {
+        try {
+            return transactionOperations.execute(
+                    status ->
+                            persistInsufficientFundsRejection(
+                                    cmd, idempotencyKey, requestHash, ex));
+        } catch (DataIntegrityViolationException dup) {
+            return replayAfterDuplicateKey(idempotencyKey, requestHash, dup);
+        }
+    }
+
+    private PaymentResult persistInsufficientFundsRejection(
+            PayCommand cmd,
+            String idempotencyKey,
+            String requestHash,
+            InsufficientFundsException ex) {
+        Instant now = clock.instant();
+        Optional<IdempotencyRecord> existing = idempotencyRepository.findByKey(idempotencyKey);
+        if (existing.isPresent()) {
+            IdempotencyRecord record = existing.get();
+            if (!record.matchesHash(requestHash)) {
+                throw new ConflictException(
+                        "IDEMPOTENCY_KEY_CONFLICT",
+                        "Idempotency-Key was already used for a different request");
+            }
+            Payment existingPayment =
+                    paymentRepository
+                            .findById(record.paymentId())
+                            .orElseThrow(
+                                    () ->
+                                            new NotFoundException(
+                                                    "PAYMENT_NOT_FOUND",
+                                                    "Payment not found for idempotency record: "
+                                                            + record.paymentId()));
+            if (existingPayment.status() == PaymentStatus.INITIATED) {
+                existingPayment.reject(ex.getMessage(), now);
+                paymentRepository.save(existingPayment);
+            }
+            return toResult(existingPayment);
+        }
+
+        BillInquiry inquiry =
+                inquiryRepository
+                        .findById(cmd.inquiryId())
+                        .orElseThrow(
+                                () ->
+                                        new NotFoundException(
+                                                "INQUIRY_NOT_FOUND",
+                                                "Bill inquiry not found: " + cmd.inquiryId()));
+        CustomerProfile customer = customerService.profileOf(cmd.customerId());
+        UUID payerWalletId =
+                cmd.agentId() != null
+                        ? walletService.walletIdOf(cmd.agentId())
+                        : customer.walletId();
+
+        UUID paymentId = UUID.randomUUID();
+        String paymentRef = generateRef("PAY", paymentId);
+        Payment payment =
+                Payment.initiate(
+                        paymentId,
+                        paymentRef,
+                        inquiry.id(),
+                        payerWalletId,
+                        customer.id(),
+                        cmd.agentId(),
+                        inquiry.serviceId(),
+                        inquiry.billerCode(),
+                        inquiry.accountNumber(),
+                        inquiry.billAmount(),
+                        inquiry.fee(),
+                        inquiry.total(),
+                        now);
+        payment.reject(ex.getMessage(), now);
+        paymentRepository.save(payment);
+        idempotencyRepository.save(
+                new IdempotencyRecord(
+                        UUID.randomUUID(), idempotencyKey, requestHash, payment.id(), now));
         return toResult(payment);
     }
 

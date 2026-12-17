@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
 import Decimal from 'decimal.js'
-import { BarChart3, Receipt } from 'lucide-react'
+import { AlertCircle, BadgeCheck, BarChart3, Receipt } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { z } from 'zod'
+import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardHeader, CardTitle } from '@/components/ui/card'
@@ -21,12 +22,15 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
+  TOP_UP_LIMITS,
   useQuickPayBillers,
   useRecentPayments,
   useTopUp,
   useWallet,
 } from '@/features/accounts/api'
+import { WalletActivity } from '@/features/accounts/components/WalletActivity'
 import { MOCK_CUSTOMER_DAILY_LIMIT } from '@/mocks/fixtures'
+import { ApiError, apiClient } from '@/shared/api/client'
 import type { BillerCategory, PaymentStatus } from '@/shared/api/types/common'
 import type { PaymentSummaryDto } from '@/shared/api/types/payments'
 import { getAuthSession } from '@/shared/auth/authStore'
@@ -60,7 +64,7 @@ const SIX_MONTH_BUCKETS: Array<{ key: string; label: string }> = [
 ]
 
 const topUpSchema = z.object({
-  amount: moneySchema({ min: '10.00', max: '30000.00' }),
+  amount: moneySchema(TOP_UP_LIMITS),
 })
 type TopUpFormValues = z.infer<typeof topUpSchema>
 
@@ -130,6 +134,8 @@ function computeMonthlyBars(payments: PaymentSummaryDto[]): {
 export function WalletPage() {
   const session = getAuthSession()
   const [topUpOpen, setTopUpOpen] = useState(false)
+  const [topUpKey, setTopUpKey] = useState(() => apiClient.newIdempotencyKey())
+  const [topUpError, setTopUpError] = useState<string | null>(null)
   const walletQuery = useWallet()
   const paymentsQuery = useRecentPayments()
   const billersQuery = useQuickPayBillers()
@@ -139,6 +145,7 @@ export function WalletPage() {
     register,
     handleSubmit,
     reset,
+    setError,
     formState: { errors },
   } = useForm<TopUpFormValues>({
     resolver: zodResolver(topUpSchema),
@@ -191,16 +198,56 @@ export function WalletPage() {
   )
   const chartSummary = useMemo(() => computeMonthlyBars(payments), [payments])
 
+  function openTopUp() {
+    // A fresh key per opened dialog: retries of the same submit reuse it, a new top-up gets a new one.
+    setTopUpKey(apiClient.newIdempotencyKey())
+    setTopUpError(null)
+    reset()
+    setTopUpOpen(true)
+  }
+
   async function onTopUpSubmit(values: TopUpFormValues) {
-    await topUpMutation.mutateAsync({ amount: parseMoney(values.amount).toFixed(2) })
+    setTopUpError(null)
+    try {
+      await topUpMutation.mutateAsync({
+        payload: { amount: parseMoney(values.amount).toFixed(2) },
+        idempotencyKey: topUpKey,
+      })
+    } catch (error) {
+      const amountError =
+        error instanceof ApiError ? error.errors?.find((e) => e.field === 'amount') : undefined
+      if (amountError) {
+        setError('amount', { message: amountError.message }, { shouldFocus: true })
+      } else {
+        setTopUpError(
+          error instanceof ApiError ? error.message : 'Could not top up right now. Please try again.',
+        )
+      }
+      return
+    }
     toast.success(`Added ${formatMoney(values.amount, { includeCurrency: true })} to wallet`)
     setTopUpOpen(false)
     reset()
   }
 
+  const verificationLevel = walletQuery.data?.verificationLevel
+
   return (
     <div className="space-y-[22px]">
-      <PageHeader eyebrow={todayLabel} title={greeting} />
+      <PageHeader
+        eyebrow={todayLabel}
+        title={greeting}
+        actions={
+          verificationLevel === 'VERIFIED' ? (
+            <Badge variant="secondary">
+              <BadgeCheck className="size-3.5" aria-hidden="true" />
+              Verified account
+            </Badge>
+          ) : verificationLevel === 'BASIC' ? (
+            <Badge variant="outline">Basic verification</Badge>
+          ) : undefined
+        }
+      />
 
       <div className="grid grid-cols-1 gap-[18px] lg:grid-cols-12">
         {/* Hero balance card */}
@@ -218,7 +265,7 @@ export function WalletPage() {
               held={walletQuery.data?.held ?? '0.00'}
               heldCount={heldPaymentsCount}
               holderName={session?.displayName ?? 'PayLink User'}
-              onTopUpClick={() => setTopUpOpen(true)}
+              onTopUpClick={openTopUp}
             />
           )}
         </div>
@@ -350,16 +397,25 @@ export function WalletPage() {
         </div>
       </div>
 
+      <WalletActivity onTopUpClick={openTopUp} />
+
       {/* Top up dialog */}
       <Dialog open={topUpOpen} onOpenChange={setTopUpOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Top up wallet</DialogTitle>
             <DialogDescription>
-              Add between 10.00 and 30,000.00 EGP to your available balance.
+              Add between {formatMoney(TOP_UP_LIMITS.min)} and{' '}
+              {formatMoney(TOP_UP_LIMITS.max, { includeCurrency: true })} to your available balance.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSubmit(onTopUpSubmit)} className="space-y-4" noValidate>
+            {topUpError && (
+              <Alert variant="destructive" className="rounded-2xl">
+                <AlertCircle className="size-4" aria-hidden="true" />
+                <AlertDescription>{topUpError}</AlertDescription>
+              </Alert>
+            )}
             <div className="space-y-2">
               <Label htmlFor="topup-amount">Amount</Label>
               <div className="relative">

@@ -38,7 +38,28 @@ public class BillerEntity {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+
     protected BillerEntity() {}
+
+    /** New biller (code is fixed at creation; {@code CatalogAdminService} sets both timestamps). */
+    public BillerEntity(
+            UUID id,
+            String code,
+            String name,
+            BillerCategory category,
+            boolean active,
+            Instant createdAt,
+            Instant updatedAt) {
+        this.id = id;
+        this.code = code;
+        this.name = name;
+        this.category = category;
+        this.active = active;
+        this.createdAt = createdAt;
+        this.updatedAt = updatedAt;
+    }
 
     public UUID getId() {
         return id;
@@ -62,5 +83,25 @@ public class BillerEntity {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public void setCategory(BillerCategory category) {
+        this.category = category;
+    }
+
+    public void setActive(boolean active) {
+        this.active = active;
+    }
+
+    public void setUpdatedAt(Instant updatedAt) {
+        this.updatedAt = updatedAt;
     }
 }

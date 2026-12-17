@@ -9,6 +9,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -143,10 +144,10 @@ public class JpaPaymentRepositoryAdapter implements PaymentRepository {
     @Override
     public List<Payment> search(
             String referenceQuery, PaymentStatus status, String billerCode, int page, int size) {
-        String normalizedRef = normalizeBlank(referenceQuery);
-        String normalizedBiller = normalizeBlank(billerCode);
+        String referencePattern = normalizeReferencePattern(referenceQuery);
+        String normalizedBiller = normalizeBillerCode(billerCode);
         return paymentJpaRepository
-                .search(normalizedRef, status, normalizedBiller, PageRequest.of(page, size))
+                .search(referencePattern, status, normalizedBiller, PageRequest.of(page, size))
                 .stream()
                 .map(this::toDomain)
                 .toList();
@@ -155,7 +156,7 @@ public class JpaPaymentRepositoryAdapter implements PaymentRepository {
     @Override
     public long countSearch(String referenceQuery, PaymentStatus status, String billerCode) {
         return paymentJpaRepository.countSearch(
-                normalizeBlank(referenceQuery), status, normalizeBlank(billerCode));
+                normalizeReferencePattern(referenceQuery), status, normalizeBillerCode(billerCode));
     }
 
     @Override
@@ -165,8 +166,14 @@ public class JpaPaymentRepositoryAdapter implements PaymentRepository {
                 .toList();
     }
 
-    private static String normalizeBlank(String value) {
-        return value == null || value.isBlank() ? null : value.trim();
+    private static String normalizeReferencePattern(String value) {
+        return value == null || value.isBlank()
+                ? ""
+                : "%" + value.trim().toLowerCase(Locale.ROOT) + "%";
+    }
+
+    private static String normalizeBillerCode(String value) {
+        return value == null || value.isBlank() ? "" : value.trim().toUpperCase(Locale.ROOT);
     }
 
     private Payment toDomain(PaymentEntity entity) {

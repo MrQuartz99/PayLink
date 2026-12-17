@@ -321,9 +321,41 @@ package catalog {
     INTERNET
   }
 
+  class ServiceDefinition <<domain, write model>> {
+    +code : String
+    +name : String
+    +minAmount : Money
+    +maxAmount : Money
+    +inputFields : List<Field>
+    +define(code, name, min, max, fields) : ServiceDefinition
+    +withAmounts(min, max) : ServiceDefinition
+    +withInputFields(fields) : ServiceDefinition
+  }
+
+  class CatalogAdminService <<application>> {
+    +listBillers(query, category, active, page, size) : Page<AdminBillerInfo>
+    +getBiller(id : UUID) : AdminBillerDetailInfo
+    +createBiller(code, name, category, reason) : AdminBillerDetailInfo
+    +updateBiller(id, name, category, active, reason) : AdminBillerDetailInfo
+    +createService(billerId, code, name, min, max, fields, reason) : AdminBillerDetailInfo
+    +updateService(billerId, serviceId, ...) : AdminBillerDetailInfo
+  }
+
+  class AdminCatalogController <<web>> {
+    +listBillers(...) : PageResponse<AdminBillerDto>
+    +getBiller(id : UUID) : AdminBillerDetailDto
+    +createBiller(request) : AdminBillerDetailDto
+    +updateBiller(id, request) : AdminBillerDetailDto
+    +createService(billerId, request) : AdminBillerDetailDto
+    +updateService(billerId, serviceId, request) : AdminBillerDetailDto
+  }
+
   Biller "1" *-- "1..*" BillerService
   BillerService "1" *-- "1..*" InputField
   Biller --> BillerCategory
+  CatalogAdminService ..> ServiceDefinition : builds to validate writes
+  CatalogAdminService ..> AdminActionPerformed : publishes exactly one per change
+  AdminCatalogController ..> CatalogAdminService
 }
 
 ' ===================== payments (State pattern) =====================
@@ -697,50 +729,167 @@ package fraud {
   AdminLimitsController ..> FraudAdminService
 }
 
-' ===================== notifications (Observer) =====================
+' ===================== notifications (Observer + Outbox + Broker) =====================
 package notifications {
-  class PaymentNotificationListener <<Observer>> {
+  class NotificationOutboxWriter <<application, Observer>> {
     +on(e : PaymentCompleted) : void
     +on(e : PaymentFailed) : void
+    +on(e : PaymentRefunded) : void
+    +on(e : NotificationRequested) : void
   }
-  interface NotificationChannel {
-    +send(n : Notification) : boolean
-  }
-  class SmsChannel
-  class EmailChannel
-  class PushChannel
 
-  class Notification {
-    +id : UUID
+  class NotificationOutboxRelay <<application>> {
+    +pollOutbox() : void
+    +relayPending() : int
+  }
+
+  class NotificationDispatcher <<application>> {
+    +handle(message : NotificationMessage) : void
+  }
+
+  class NotificationMessageCodec <<application>> {
+    +encode(message : NotificationMessage) : String
+    +decode(payload : String) : NotificationMessage
+  }
+
+  interface OutboxMessageTransport <<port>> {
+    +dispatch(message : NotificationMessage) : void
+  }
+
+  class DirectOutboxMessageTransport <<fallback adapter>>
+  class RabbitOutboxMessageTransport <<RabbitMQ adapter>>
+  class RabbitNotificationListener <<RabbitMQ listener>>
+  class NotificationBrokerConfiguration <<configuration>>
+
+  class NotificationMessage <<immutable>> {
+    +eventId : UUID
+    +eventType : String
+    +templateCode : String
+    +channel : NotificationChannel
+    +correlationId : String
     +customerId : UUID
-    +channel : ChannelType
+    +recipient : String
+    +variables : Map<String,String>
+  }
+
+  class NotificationOutboxEntry <<immutable>> {
+    +id : UUID
+    +eventId : UUID
+    +eventType : String
+    +reference : String
+    +payload : String
+    +status : OutboxStatus
+    +attemptCount : int
+    +lastError : String
+  }
+
+  class NotificationDelivery <<aggregate>> {
+    +id : UUID
+    +eventId : UUID
+    +channel : NotificationChannel
+    +recipient : String
     +templateCode : String
     +body : String
     +status : DeliveryStatus
-    +attempts : int
+    +attemptCount : int
+    +lastError : String
+    +recordAttemptFailure(error : String, maxAttempts : int, now : Instant) : void
+    +recordSuccess(now : Instant) : void
+    +canAttempt(maxAttempts : int) : boolean
   }
-  class MessageTemplate {
+
+  class MessageTemplate <<immutable>> {
     +code : String
-    +channel : ChannelType
-    +text : String
+    +channel : NotificationChannel
+    +bodyTemplate : String
   }
-  enum ChannelType {
+
+  class TemplateRenderer <<domain>> {
+    +render(template : String, variables : Map<String,String>) : String
+  }
+
+  interface MessageTemplateRepository <<domain port>> {
+    +findActive(code : String, channel : NotificationChannel) : Optional<MessageTemplate>
+  }
+
+  interface NotificationDeliveryRepository <<domain port>> {
+    +findByEventIdAndChannel(eventId : UUID, channel : NotificationChannel) : Optional<NotificationDelivery>
+    +save(delivery : NotificationDelivery) : void
+  }
+
+  interface NotificationOutboxRepository <<domain port>> {
+    +existsByEventId(eventId : UUID) : boolean
+    +save(entry : NotificationOutboxEntry) : void
+    +findPending(limit : int) : List<NotificationOutboxEntry>
+  }
+
+  interface SmsSender <<domain port>> {
+    +send(recipient : String, body : String) : void
+  }
+
+  interface PushSender <<domain port>> {
+    +send(recipient : String, body : String) : void
+  }
+
+  class StubSmsSender <<adapter>>
+  class StubPushSender <<adapter>>
+
+  class NotificationRequested <<event>> {
+    +eventId : UUID
+    +templateCode : String
+    +channel : NotificationChannel
+    +customerId : UUID
+    +recipient : String
+    +variables : Map<String,String>
+  }
+
+  enum NotificationChannel {
     SMS
-    EMAIL
     PUSH
   }
+
   enum DeliveryStatus {
     PENDING
-    SENT
+    RETRYING
+    DELIVERED
     UNDELIVERED
   }
 
-  NotificationChannel <|.. SmsChannel
-  NotificationChannel <|.. EmailChannel
-  NotificationChannel <|.. PushChannel
-  PaymentNotificationListener ..> NotificationChannel
-  PaymentNotificationListener ..> MessageTemplate
-  Notification --> DeliveryStatus
+  enum OutboxStatus {
+    PENDING
+    PUBLISHED
+  }
+
+  NotificationOutboxWriter ..> NotificationOutboxRepository
+  NotificationOutboxWriter ..> NotificationMessageCodec
+  NotificationOutboxRelay ..> NotificationOutboxRepository
+  NotificationOutboxRelay ..> NotificationMessageCodec
+  NotificationOutboxRelay ..> OutboxMessageTransport
+  NotificationOutboxRelay ..> OutboxStatus
+  NotificationDispatcher ..> MessageTemplateRepository
+  NotificationDispatcher ..> TemplateRenderer
+  NotificationDispatcher ..> NotificationDeliveryRepository
+  NotificationDispatcher ..> NotificationDelivery
+  NotificationDispatcher ..> SmsSender
+  NotificationDispatcher ..> PushSender
+  DirectOutboxMessageTransport ..|> OutboxMessageTransport
+  DirectOutboxMessageTransport ..> NotificationDispatcher
+  RabbitOutboxMessageTransport ..|> OutboxMessageTransport
+  RabbitOutboxMessageTransport ..> NotificationMessageCodec
+  RabbitNotificationListener ..> NotificationMessageCodec
+  RabbitNotificationListener ..> NotificationDispatcher
+  NotificationBrokerConfiguration ..> RabbitOutboxMessageTransport
+  NotificationBrokerConfiguration ..> RabbitNotificationListener
+  StubSmsSender ..|> SmsSender
+  StubPushSender ..|> PushSender
+  NotificationDelivery --> DeliveryStatus
+  NotificationDelivery --> NotificationChannel
+  NotificationOutboxEntry --> OutboxStatus
+  NotificationMessage --> NotificationChannel
+  NotificationOutboxWriter ..> PaymentCompleted : listens
+  NotificationOutboxWriter ..> PaymentFailed : listens
+  NotificationOutboxWriter ..> PaymentRefunded : listens
+  NotificationOutboxWriter ..> NotificationRequested : listens
 }
 
 ' ===================== reconciliation =====================
@@ -785,16 +934,24 @@ package reconciliation {
 ' ===================== audit =====================
 package audit {
   interface AuditService <<public API>> {
-    +record(entry : AuditLog) : void
+    +record(entry : AuditEntry) : void
   }
-  class AuditLog <<immutable>> {
-    +id : UUID
-    +actorId : UUID
+  class AuditEntry <<immutable>> {
+    +actor : String
     +actorRole : String
     +action : String
     +entityType : String
     +entityId : String
     +reason : String
+    +occurredAt : Instant
+  }
+  class MoneyMoved <<event>> {
+    +walletId : UUID
+    +ledgerEntryId : UUID
+    +entryType : String
+    +amount : Money
+    +reference : String
+    +actor : String
     +occurredAt : Instant
   }
   class AdminActionPerformed <<event>> {
@@ -806,6 +963,29 @@ package audit {
     +reason : String
     +occurredAt : Instant
   }
+  class JdbcAuditService <<application>> {
+    +record(entry : AuditEntry) : void
+  }
+  class AuditWriter <<application, insert-only>> {
+    +write(entry : AuditEntry, amountOrNull : Money) : void
+  }
+  class AuditEventListener <<application>> {
+    +onMoneyMoved(event : MoneyMoved) : void
+    +onAdminActionPerformed(event : AdminActionPerformed) : void
+  }
+  class AuditQueryService <<application>> {
+    +search(entityType, entityId, actor, action, from, to, page, size) : Page<AuditLogInfo>
+  }
+  class AuditLogController <<web>> {
+    +listAuditLogs(...) : PageResponse<AuditLogDto>
+  }
+
+  JdbcAuditService ..|> AuditService
+  JdbcAuditService ..> AuditWriter : writes (amount null)
+  AuditEventListener ..> AuditWriter : writes (amount set for money)
+  AuditEventListener ..> MoneyMoved : listens (same transaction)
+  AuditEventListener ..> AdminActionPerformed : listens (same transaction)
+  AuditLogController ..> AuditQueryService
 }
 
 ' ===================== cross-module dependencies =====================
@@ -815,7 +995,7 @@ PaymentOrchestrator ..> FeeService
 PaymentOrchestrator ..> FraudCheckService
 PaymentOrchestrator ..> BillerGatewayFactory
 PaymentOrchestrator ..> BillerResultReceived : listens
-PaymentNotificationListener ..> PaymentCompleted : listens
+NotificationOutboxWriter ..> PaymentCompleted : listens
 ReconciliationService ..> PaymentService : onBillerResult
 VelocityRule ..> accounts.Customer : blocks for 10 min
 CustomerApplicationService ..> AdminActionPerformed : publishes CUSTOMER_BLOCKED / UNBLOCKED

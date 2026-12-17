@@ -49,11 +49,38 @@ public class BillerServiceEntity {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Column(name = "updated_at", nullable = false)
+    private Instant updatedAt;
+
     @OneToMany(mappedBy = "service", fetch = FetchType.LAZY)
     @OrderBy("position ASC")
     private List<InputFieldEntity> inputFields = new ArrayList<>();
 
     protected BillerServiceEntity() {}
+
+    /**
+     * New service (code is fixed at creation; timestamps are set by {@code CatalogAdminService}).
+     */
+    public BillerServiceEntity(
+            UUID id,
+            BillerEntity biller,
+            String code,
+            String name,
+            BigDecimal minAmount,
+            BigDecimal maxAmount,
+            boolean active,
+            Instant createdAt,
+            Instant updatedAt) {
+        this.id = id;
+        this.biller = biller;
+        this.code = code;
+        this.name = name;
+        this.minAmount = minAmount;
+        this.maxAmount = maxAmount;
+        this.active = active;
+        this.createdAt = createdAt;
+        this.updatedAt = updatedAt;
+    }
 
     public UUID getId() {
         return id;
@@ -87,7 +114,31 @@ public class BillerServiceEntity {
         return createdAt;
     }
 
+    public Instant getUpdatedAt() {
+        return updatedAt;
+    }
+
     public List<InputFieldEntity> getInputFields() {
         return inputFields;
+    }
+
+    public void setName(String name) {
+        this.name = name;
+    }
+
+    public void setMinAmount(BigDecimal minAmount) {
+        this.minAmount = minAmount;
+    }
+
+    public void setMaxAmount(BigDecimal maxAmount) {
+        this.maxAmount = maxAmount;
+    }
+
+    public void setActive(boolean active) {
+        this.active = active;
+    }
+
+    public void setUpdatedAt(Instant updatedAt) {
+        this.updatedAt = updatedAt;
     }
 }
