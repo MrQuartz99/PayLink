@@ -112,7 +112,7 @@ class NotificationOutboxRelayTest {
     }
 
     @Test
-    void malformedPayloadIsRecordedAsPublishFailureWithoutCallingTransport() {
+    void malformedPayloadIsMarkedFailedAndDoesNotBlockLaterEntries() {
         NotificationOutboxEntry broken =
                 NotificationOutboxEntry.pending(
                         UUID.randomUUID(),
@@ -123,18 +123,25 @@ class NotificationOutboxRelayTest {
                         "{bad-json",
                         clock.instant());
         outboxRepository.save(broken);
+        clock.advance(Duration.ofSeconds(1));
+        storePending(UUID.randomUUID());
         List<NotificationMessage> dispatched = new ArrayList<>();
         NotificationOutboxRelay relay =
                 new NotificationOutboxRelay(
                         outboxRepository, codec, dispatched::add, properties, clock);
 
-        assertThat(relay.relayPending()).isZero();
+        assertThat(relay.relayPending()).isEqualTo(1);
 
-        assertThat(dispatched).isEmpty();
-        NotificationOutboxEntry saved = outboxRepository.all().getFirst();
-        assertThat(saved.status()).isEqualTo(OutboxStatus.PENDING);
-        assertThat(saved.attemptCount()).isEqualTo(1);
-        assertThat(saved.lastError()).contains("NotificationSerializationException");
+        assertThat(dispatched).hasSize(1);
+        NotificationOutboxEntry savedBroken =
+                outboxRepository.all().stream()
+                        .filter(e -> e.id().equals(broken.id()))
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(savedBroken.status()).isEqualTo(OutboxStatus.FAILED);
+        assertThat(savedBroken.attemptCount()).isEqualTo(1);
+        assertThat(savedBroken.lastError()).contains("NotificationSerializationException");
+        assertThat(outboxRepository.findPending(20)).isEmpty();
     }
 
     @Test

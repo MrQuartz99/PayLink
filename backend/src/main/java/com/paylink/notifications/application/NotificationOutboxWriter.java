@@ -216,11 +216,18 @@ public class NotificationOutboxWriter {
                         UUID.randomUUID(),
                         message.eventId(),
                         message.eventType(),
-                        message.reference(),
-                        message.correlationId(),
+                        truncate(message.reference(), 80),
+                        truncate(message.correlationId(), 80),
                         payload,
                         now);
         outboxRepository.save(entry);
+    }
+
+    private static String truncate(String value, int maxLength) {
+        if (value == null || value.length() <= maxLength) {
+            return value;
+        }
+        return value.substring(0, maxLength);
     }
 
     private static UUID deterministicEventId(String eventType, String reference) {

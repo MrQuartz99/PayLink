@@ -62,6 +62,22 @@ public class NotificationOutboxRelay {
                 transport.dispatch(message);
                 outboxRepository.save(entry.markPublished(now));
                 relayed++;
+            } catch (NotificationSerializationException ex) {
+                String error = describe(ex);
+                log.error(
+                        "Malformed notification outbox payload on entry {} for event {}; marking"
+                                + " FAILED: {}",
+                        entry.id(),
+                        entry.eventId(),
+                        error);
+                try {
+                    outboxRepository.save(entry.markPermanentlyFailed(error, now));
+                } catch (RuntimeException saveEx) {
+                    log.error(
+                            "Failed to mark malformed outbox entry {} as FAILED",
+                            entry.id(),
+                            saveEx);
+                }
             } catch (RuntimeException ex) {
                 String error = describe(ex);
                 log.warn(

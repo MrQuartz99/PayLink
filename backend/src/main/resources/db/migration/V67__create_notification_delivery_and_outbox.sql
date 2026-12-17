@@ -9,7 +9,7 @@ CREATE TABLE notifications.notification_outbox (
     reference     VARCHAR(80),
     correlation_id VARCHAR(80) NOT NULL,
     payload       TEXT         NOT NULL,
-    status        VARCHAR(12)  NOT NULL CHECK (status IN ('PENDING', 'PUBLISHED')),
+    status        VARCHAR(12)  NOT NULL CHECK (status IN ('PENDING', 'PUBLISHED', 'FAILED')),
     attempt_count INT          NOT NULL DEFAULT 0,
     last_error    TEXT,
     created_at    TIMESTAMPTZ  NOT NULL DEFAULT now(),

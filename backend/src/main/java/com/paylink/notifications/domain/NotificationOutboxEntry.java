@@ -96,4 +96,24 @@ public record NotificationOutboxEntry(
                 null,
                 now);
     }
+
+    public NotificationOutboxEntry markPermanentlyFailed(String error, Instant now) {
+        Objects.requireNonNull(now, "now must not be null");
+        if (status == OutboxStatus.PUBLISHED) {
+            throw new IllegalStateException("Cannot fail an already published outbox entry");
+        }
+        return new NotificationOutboxEntry(
+                id,
+                eventId,
+                eventType,
+                reference,
+                correlationId,
+                payload,
+                OutboxStatus.FAILED,
+                attemptCount + 1,
+                error,
+                createdAt,
+                null,
+                now);
+    }
 }

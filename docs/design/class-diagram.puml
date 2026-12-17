@@ -802,7 +802,6 @@ package notifications {
     +code : String
     +channel : NotificationChannel
     +bodyTemplate : String
-    +active : boolean
   }
 
   class TemplateRenderer <<domain>> {
