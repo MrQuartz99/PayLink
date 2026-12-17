@@ -128,6 +128,8 @@ paylink:
       exchange: paylink.notifications.exchange
       queue: paylink.notifications.queue
       routing-key: notification.requested
+    # Hard cap for ?size= on the customer notification inbox (GET /api/v1/notifications).
+    inbox-max-page-size: 50
   reconciliation:
     cron: "0 0 2 * * *"  # TODO(D): proposed default, owner to confirm
     settlement-dir: ${PAYLINK_RECONCILIATION_DIR:./settlements}

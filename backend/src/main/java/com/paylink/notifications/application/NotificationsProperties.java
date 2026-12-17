@@ -17,7 +17,8 @@ public record NotificationsProperties(
         @Min(1) int maxAttempts,
         @NotNull Duration outboxPollInterval,
         @Min(1) int outboxBatchSize,
-        @NotNull @Valid Broker broker) {
+        @NotNull @Valid Broker broker,
+        @Min(1) int inboxMaxPageSize) {
 
     /** RabbitMQ broker wiring and enable switch (disabled by default for local tests). */
     public record Broker(

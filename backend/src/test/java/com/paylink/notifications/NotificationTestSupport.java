@@ -19,6 +19,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
 
 /** Shared in-memory fakes and seeded templates for notifications tests. */
 public final class NotificationTestSupport {
@@ -36,7 +39,8 @@ public final class NotificationTestSupport {
                         brokerEnabled,
                         "paylink.notifications.exchange",
                         "paylink.notifications.queue",
-                        "notification.requested"));
+                        "notification.requested"),
+                50);
     }
 
     public static List<MessageTemplate> defaultTemplates() {
@@ -194,6 +198,27 @@ public final class NotificationTestSupport {
         @Override
         public synchronized void save(NotificationDelivery delivery) {
             deliveries.put(delivery.id(), delivery);
+        }
+
+        @Override
+        public synchronized Page<NotificationDelivery> findByCustomer(
+                UUID customerId, NotificationChannel channel, int page, int size) {
+            List<NotificationDelivery> matching =
+                    deliveries.values().stream()
+                            .filter(delivery -> delivery.customerId().equals(customerId))
+                            .filter(delivery -> channel == null || delivery.channel() == channel)
+                            .sorted(
+                                    Comparator.comparing(NotificationDelivery::createdAt)
+                                            .reversed())
+                            .toList();
+            int from = Math.min(page * size, matching.size());
+            int to = Math.min(from + size, matching.size());
+            return new PageImpl<>(
+                    matching.subList(from, to), PageRequest.of(page, size), matching.size());
+        }
+
+        public synchronized void clear() {
+            deliveries.clear();
         }
 
         public synchronized List<NotificationDelivery> all() {
