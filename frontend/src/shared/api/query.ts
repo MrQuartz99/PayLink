@@ -17,7 +17,11 @@ export const queryClient = new QueryClient({
     },
   },
   mutationCache: new MutationCache({
-    onError: (error) => {
+    onError: (error, _variables, _context, mutation) => {
+      // Forms that show the error inline set meta.inlineErrors to skip this global toast.
+      if (mutation.meta?.inlineErrors) {
+        return
+      }
       if (error instanceof ApiError) {
         toast.error(getFriendlyErrorMessage(error.code, error.detail))
       } else {
