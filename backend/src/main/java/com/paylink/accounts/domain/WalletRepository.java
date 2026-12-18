@@ -18,6 +18,9 @@ public interface WalletRepository {
 
     Optional<UUID> walletIdOfOwner(UUID ownerId);
 
+    /** True when the wallet already has a ledger entry with this reference. */
+    boolean hasEntry(UUID walletId, String reference);
+
     /** Available/held balances as SQL SUM()s over the ledger (never a stored column). */
     Wallet balances(UUID walletId);
 
