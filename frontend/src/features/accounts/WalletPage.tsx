@@ -54,6 +54,9 @@ const INCLUDED_CHART_STATUSES = new Set<PaymentStatus>([
   'UNKNOWN',
 ])
 
+// Every state in which the payment's total sits in the held balance (brief section 2.5).
+const HELD_STATUSES = new Set<PaymentStatus>(['FUNDS_HELD', 'SENT_TO_BILLER', 'UNKNOWN'])
+
 const SIX_MONTH_BUCKETS: Array<{ key: string; label: string }> = [
   { key: '2026-07', label: 'Jul' },
   { key: '2026-08', label: 'Aug' },
@@ -190,10 +193,7 @@ export function WalletPage() {
   const payments = useMemo(() => paymentsQuery.data?.items ?? [], [paymentsQuery.data])
   const recentFive = useMemo(() => payments.slice(0, 5), [payments])
   const heldPaymentsCount = useMemo(
-    () =>
-      payments.filter(
-        (p) => p.status === 'FUNDS_HELD' || p.status === 'UNKNOWN',
-      ).length,
+    () => payments.filter((p) => HELD_STATUSES.has(p.status)).length,
     [payments],
   )
   const chartSummary = useMemo(() => computeMonthlyBars(payments), [payments])
