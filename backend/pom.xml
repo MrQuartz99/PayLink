@@ -35,7 +35,7 @@
         <resilience4j.version>2.4.0</resilience4j.version>
         <jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
         <!-- switched to true at M2 (plan section 2) -->
-        <jacoco.haltOnFailure>false</jacoco.haltOnFailure>
+        <jacoco.haltOnFailure>true</jacoco.haltOnFailure>
     </properties>
     <dependencies>
         <dependency>

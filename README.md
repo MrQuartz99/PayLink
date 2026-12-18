@@ -25,8 +25,9 @@ twice or losing money when a biller is slow, down or answers late.
 | CI/CD | GitHub Actions (build, lint, test, coverage, images, local deploy) |
 | Design docs | PlantUML / Mermaid sources in `docs/design/` |
 
-Planned for Phase 2: springdoc-openapi (Swagger UI), Resilience4j (timeouts and retries), a message
-broker for Notifications and Reconciliation, JaCoCo coverage gate, and mock biller services.
+Phase 2 adds springdoc-openapi (Swagger UI), Resilience4j (timeouts and retries), RabbitMQ for
+Notifications and Reconciliation, a JaCoCo coverage gate (70% line coverage on domain packages; the
+build fails below it), and mock biller services.
 
 ---
 
