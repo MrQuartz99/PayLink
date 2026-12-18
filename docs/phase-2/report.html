@@ -69,11 +69,11 @@
 
 <h2>Team, roles and module ownership (Phase 2)</h2>
 <table>
-  <tr><th>Member</th><th>GitHub</th><th>Phase 2 role</th><th>Modules owned</th></tr>
-  <tr><td><b>Mostafa Essam</b> (A)</td><td><code>@MrQuartz99</code></td><td>Quality &amp; DevOps lead (tags <code>final</code>)</td><td><code>accounts</code>, <code>catalog</code>, <code>audit</code>, security, Docker, JaCoCo gate, local deploy</td></tr>
-  <tr><td><b>Bassam Hendy</b> (B)</td><td><code>@Bassam-hendy</code></td><td>Architecture lead</td><td><code>payments</code>: states, idempotency, orchestration, retries, refunds; support and admin read APIs; NFR-2 load test</td></tr>
-  <tr><td><b>Omar Nasser</b> (C)</td><td><code>@Omar20240388</code></td><td>Integration lead</td><td><code>integration</code>: factory, 4 adapters, callbacks, Resilience4j; <code>mock-billers/</code>; ElectroCo v2</td></tr>
-  <tr><td><b>Ahmed Zakaria</b> (D)</td><td><code>@ahmedZakaria19</code></td><td>Requirements &amp; design lead</td><td><code>fees</code>, <code>fraud</code>, <code>notifications</code>, <code>reconciliation</code></td></tr>
+  <tr><th>Member</th><th>Student ID</th><th>GitHub</th><th>Phase 2 role</th><th>Modules owned</th></tr>
+  <tr><td><b>Mostafa Essam</b> (A)</td><td>20240595</td><td><code>@MrQuartz99</code></td><td>Quality &amp; DevOps lead (tags <code>final</code>)</td><td><code>accounts</code>, <code>catalog</code>, <code>audit</code>, security, Docker, JaCoCo gate, local deploy</td></tr>
+  <tr><td><b>Bassam Hendy</b> (B)</td><td>20242070</td><td><code>@Bassam-hendy</code></td><td>Architecture lead</td><td><code>payments</code>: states, idempotency, orchestration, retries, refunds; support and admin read APIs; NFR-2 load test</td></tr>
+  <tr><td><b>Omar Nasser</b> (C)</td><td>20240388</td><td><code>@Omar20240388</code></td><td>Integration lead</td><td><code>integration</code>: factory, 4 adapters, callbacks, Resilience4j; <code>mock-billers/</code>; ElectroCo v2</td></tr>
+  <tr><td><b>Ahmed Zakaria</b> (D)</td><td>20240046</td><td><code>@ahmedZakaria19</code></td><td>Requirements &amp; design lead</td><td><code>fees</code>, <code>fraud</code>, <code>notifications</code>, <code>reconciliation</code></td></tr>
 </table>
 
 <h2>Phase 2 deliverables and grading traceability</h2>
@@ -81,10 +81,10 @@
   <tr><th style="width:31%">Rubric criterion (pts)</th><th>Where to find it</th><th style="width:11%">Status</th></tr>
   <tr><td>TDD evidence and coverage &gt; 70% (10)</td><td>6 test → code → refactor sequences on <code>main</code> (§3); JaCoCo gate in <code>backend/pom.xml</code>; 95.4% line coverage on <code>*.domain</code></td><td><span class="tag ok">COMPLETE</span></td></tr>
   <tr><td>Design patterns with AI critique (10)</td><td>§2 and <code>docs/phase-2/pattern-catalogue.md</code> (5 notes + folder map)</td><td><span class="tag ok">COMPLETE</span></td></tr>
-  <tr><td>ADRs, quality analysis, event-driven evolution (10)</td><td><code>docs/adr/0001–0005</code>; §5 and <code>docs/phase-2/quality-analysis.md</code>; Notifications on RabbitMQ with outbox; Reconciliation fed by payment events (PR #95)</td><td><span class="tag ok">DONE</span><br><span class="small">after PR #95 merges</span></td></tr>
+  <tr><td>ADRs, quality analysis, event-driven evolution (10)</td><td><code>docs/adr/0001–0005</code>; §5 and <code>docs/phase-2/quality-analysis.md</code>; Notifications on RabbitMQ with outbox; Reconciliation fed by payment events (PR #95)</td><td><span class="tag ok">COMPLETE</span></td></tr>
   <tr><td>ElectroCo v2 absorbed in integration only (5)</td><td>§4: production code changed only in <code>integration/electroco</code></td><td><span class="tag ok">COMPLETE</span></td></tr>
-  <tr><td>Pipeline, local deploy, health check, rollback, comparison (10)</td><td>§6–§7, <code>.github/workflows/ci.yml</code>, <code>scripts/deploy-local.sh</code>, <code>docs/phase-2/deployment.md</code></td><td><span class="tag ok">COMPLETE</span><br><span class="small">runner registration §9</span></td></tr>
-  <tr><td>Final report, README, 8-minute demo (5)</td><td>This report; README two-command start (clean-clone checked 18 Dec); demo video</td><td><span class="tag part">REPORT DONE</span><br><span class="small">video §9</span></td></tr>
+  <tr><td>Pipeline, local deploy, health check, rollback, comparison (10)</td><td>§6–§7, <code>.github/workflows/ci.yml</code>, <code>scripts/deploy-local.sh</code>, <code>docs/phase-2/deployment.md</code></td><td><span class="tag ok">COMPLETE</span></td></tr>
+  <tr><td>Final report, README, 8-minute demo (5)</td><td>This report; README two-command start (clean-clone checked 18 Dec); demo video</td><td><span class="tag part">REPORT DONE</span></td></tr>
   <tr><td>Prompt log ≥ 5 new entries, ≥ 5 rejected/fixed</td><td><code>docs/prompt-log.md</code>: 33 Phase 2 entries, 29 fixed (§8)</td><td><span class="tag ok">COMPLETE</span></td></tr>
 </table>
 
