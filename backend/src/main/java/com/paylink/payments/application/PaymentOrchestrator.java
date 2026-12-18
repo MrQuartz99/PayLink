@@ -26,8 +26,10 @@ import com.paylink.payments.PaymentCompleted;
 import com.paylink.payments.PaymentFailed;
 import com.paylink.payments.PaymentRefunded;
 import com.paylink.payments.PaymentResult;
+import com.paylink.payments.PaymentSentToBiller;
 import com.paylink.payments.PaymentService;
 import com.paylink.payments.PaymentStatus;
+import com.paylink.payments.PaymentUnknown;
 import com.paylink.payments.PaymentView;
 import com.paylink.payments.domain.BillInquiry;
 import com.paylink.payments.domain.BillInquiryRepository;
@@ -294,6 +296,17 @@ public class PaymentOrchestrator implements PaymentService {
         payment.markFundsHeld(holdId, now);
         payment.markSentToBiller(now);
         paymentRepository.save(payment);
+        eventPublisher.publishEvent(
+                new PaymentSentToBiller(
+                        payment.reference(),
+                        payment.id(),
+                        payment.customerId(),
+                        payment.agentId(),
+                        payment.billerCode(),
+                        payment.billAmount(),
+                        payment.fee(),
+                        payment.total(),
+                        now));
         return PreparedPayment.readyToSend(payment.id(), payment.reference(), service, inquiry);
     }
 
@@ -615,6 +628,18 @@ public class PaymentOrchestrator implements PaymentService {
                                 "No answer from biller within timeout");
                 payment.markUnknown(reason, occurredAt);
                 paymentRepository.save(payment);
+                eventPublisher.publishEvent(
+                        new PaymentUnknown(
+                                payment.reference(),
+                                payment.id(),
+                                payment.customerId(),
+                                payment.agentId(),
+                                payment.billerCode(),
+                                payment.billAmount(),
+                                payment.fee(),
+                                payment.total(),
+                                reason,
+                                occurredAt));
                 retryTaskRepository.save(
                         RetryTask.scheduleFirst(
                                 payment.id(),

@@ -24,8 +24,8 @@ participant "ReconciliationReport\n<<aggregate>>" as Report
 database "reconciliation_report /\nreconciliation_difference" as Tables
 
 == Feeding reconciliation: payment events (same transaction as the payment) ==
-Payments -> Events: PaymentCompleted / PaymentFailed / PaymentRefunded
-Events -> Recorder: onPaymentCompleted / onPaymentFailed / onPaymentRefunded
+Payments -> Events: PaymentSentToBiller / PaymentUnknown /\nPaymentCompleted / PaymentFailed / PaymentRefunded
+Events -> Recorder: @EventListener, one method per event
 Recorder -> PaymentRecords: upsert by payment reference\n(biller code, amount, currency, status, times)
 note right of PaymentRecords
   One row per payment reference, owned by reconciliation.
@@ -74,7 +74,7 @@ end
 note over Recon, Payments
   HC-7: reconciliation never changes payment state and never refunds.
   Differences are listed for support to review. Payments stay as recorded.
-  Limitation: UNKNOWN, SENT_TO_BILLER and REJECTED payments publish no event
-  and are not in payment_record (see ADR-0005).
+  payment_record is fed by PaymentSentToBiller, PaymentUnknown, PaymentCompleted,
+  PaymentFailed and PaymentRefunded (see ADR-0005).
 end note
 @enduml

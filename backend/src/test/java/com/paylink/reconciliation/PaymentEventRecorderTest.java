@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.paylink.payments.PaymentCompleted;
 import com.paylink.payments.PaymentFailed;
 import com.paylink.payments.PaymentRefunded;
+import com.paylink.payments.PaymentSentToBiller;
 import com.paylink.payments.PaymentStatus;
+import com.paylink.payments.PaymentUnknown;
 import com.paylink.reconciliation.application.PaymentEventRecorder;
 import com.paylink.reconciliation.domain.PaymentRecord;
 import com.paylink.shared.Money;
@@ -49,6 +51,39 @@ class PaymentEventRecorderTest {
         assertThat(record.updatedAt()).isEqualTo(NOW);
         assertThat(repository.findCreatedBetween(COMPLETED_AT, REFUNDED_AT.plusSeconds(1)))
                 .hasSize(1);
+    }
+
+    @Test
+    void sentToBillerThenUnknownKeepsSendTimeAsCreatedAt() {
+        UUID paymentId = UUID.randomUUID();
+        recorder.onPaymentSentToBiller(
+                new PaymentSentToBiller(
+                        "PAY-3",
+                        paymentId,
+                        UUID.randomUUID(),
+                        null,
+                        "ELECTROCO",
+                        Money.of("350.00"),
+                        Money.of("2.50"),
+                        Money.of("352.50"),
+                        COMPLETED_AT));
+        recorder.onPaymentUnknown(
+                new PaymentUnknown(
+                        "PAY-3",
+                        paymentId,
+                        UUID.randomUUID(),
+                        null,
+                        "ELECTROCO",
+                        Money.of("350.00"),
+                        Money.of("2.50"),
+                        Money.of("352.50"),
+                        "no answer",
+                        REFUNDED_AT));
+
+        PaymentRecord record = repository.findByPaymentRef("PAY-3").orElseThrow();
+        assertThat(record.status()).isEqualTo(PaymentStatus.UNKNOWN);
+        assertThat(record.createdAt()).isEqualTo(COMPLETED_AT);
+        assertThat(record.occurredAt()).isEqualTo(REFUNDED_AT);
     }
 
     @Test

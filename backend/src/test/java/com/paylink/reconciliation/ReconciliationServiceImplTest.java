@@ -6,7 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.paylink.payments.PaymentCompleted;
 import com.paylink.payments.PaymentFailed;
 import com.paylink.payments.PaymentRefunded;
+import com.paylink.payments.PaymentSentToBiller;
 import com.paylink.payments.PaymentStatus;
+import com.paylink.payments.PaymentUnknown;
 import com.paylink.reconciliation.application.NightlyReconciliationJob;
 import com.paylink.reconciliation.application.PaymentEventRecorder;
 import com.paylink.reconciliation.application.ReconciliationProperties;
@@ -138,10 +140,64 @@ class ReconciliationServiceImplTest {
                                     fee,
                                     total,
                                     occurredAt));
+            case SENT_TO_BILLER ->
+                    recorder.onPaymentSentToBiller(
+                            new PaymentSentToBiller(
+                                    reference,
+                                    paymentId,
+                                    UUID.randomUUID(),
+                                    null,
+                                    billerCode,
+                                    bill,
+                                    fee,
+                                    total,
+                                    occurredAt));
+            case UNKNOWN ->
+                    recorder.onPaymentUnknown(
+                            new PaymentUnknown(
+                                    reference,
+                                    paymentId,
+                                    UUID.randomUUID(),
+                                    null,
+                                    billerCode,
+                                    bill,
+                                    fee,
+                                    total,
+                                    "no answer",
+                                    occurredAt));
             default ->
                     throw new IllegalArgumentException(
                             "No payment event is published for status " + status);
         }
+    }
+
+    @Test
+    void unknownAndSentToBillerPaymentsAreExpectedInTheSettlementFile() {
+        recordPayment("PAY-UNKNOWN", "ELECTROCO", "150.00", PaymentStatus.UNKNOWN);
+        recordPayment("PAY-SENT", "ELECTROCO", "250.00", PaymentStatus.SENT_TO_BILLER);
+        recordPayment("PAY-UNKNOWN-SETTLED", "ELECTROCO", "350.00", PaymentStatus.UNKNOWN);
+        String csv =
+                "payment_ref,biller_reference,meter_number,amount,currency,status,settled_at\n"
+                        + "PAY-UNKNOWN-SETTLED,ELC-9,999,350.00,EGP,SETTLED,2026-12-08T10:00:00Z\n";
+
+        ReconciliationReportView report =
+                service.reconcile(
+                        "ELECTROCO",
+                        BUSINESS_DATE,
+                        "electroco-2026-12-08.csv",
+                        new ByteArrayInputStream(csv.getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(report.differences())
+                .extracting(
+                        ReconciliationDifferenceView::paymentRef,
+                        ReconciliationDifferenceView::differenceType)
+                .containsExactlyInAnyOrder(
+                        org.assertj.core.groups.Tuple.tuple(
+                                "PAY-UNKNOWN", DifferenceType.MISSING_IN_SETTLEMENT),
+                        org.assertj.core.groups.Tuple.tuple(
+                                "PAY-SENT", DifferenceType.MISSING_IN_SETTLEMENT),
+                        org.assertj.core.groups.Tuple.tuple(
+                                "PAY-UNKNOWN-SETTLED", DifferenceType.STATUS_MISMATCH));
     }
 
     @Test

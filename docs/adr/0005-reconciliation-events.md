@@ -60,11 +60,11 @@ publish their completion events.
 - **Good:** The read model is updated in the payment transaction, so a committed payment is visible to
   the next reconciliation run.
 - **Good:** `ReconciliationCompleted` gives other modules a public signal without calling reconciliation.
-- **Limitation:** payments publish events only for `COMPLETED`, `FAILED` and `REFUNDED`. Payments that
-  stay in `UNKNOWN` or `SENT_TO_BILLER`, or end as `REJECTED`, have no event, so they are not in
-  `payment_record`. The comparison therefore cannot raise `MISSING_IN_SETTLEMENT` for them and reports
-  a settlement row for them as `MISSING_IN_PAYLINK`. Closing this needs either more payment events or
-  a deliberate change to the matching rules; it is recorded as a follow-up, not hidden.
-- **Limitation:** `created_at` on the read model is the time of the first event seen for a payment,
-  so "created that day" means "first seen that day" in reconciliation.
+- **Payments publishes two more events:** `PaymentSentToBiller` (funds held, request sent) and
+  `PaymentUnknown` (no answer, funds stay held). Without them the read model would miss exactly the
+  payments reconciliation exists for: ones still waiting on the biller. With them, an `UNKNOWN` or
+  `SENT_TO_BILLER` payment absent from the settlement file is `MISSING_IN_SETTLEMENT`, as before.
+  `REJECTED` payments never reach a biller, so they need no record.
+- **Limitation:** `created_at` on the read model is the time of the first event seen for a payment
+  (normally `PaymentSentToBiller`, seconds after creation), so the day window is "sent that day".
 - **Cost:** one more table to keep in step with the payment events. The listener is the only writer.

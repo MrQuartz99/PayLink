@@ -3,7 +3,9 @@ package com.paylink.reconciliation.application;
 import com.paylink.payments.PaymentCompleted;
 import com.paylink.payments.PaymentFailed;
 import com.paylink.payments.PaymentRefunded;
+import com.paylink.payments.PaymentSentToBiller;
 import com.paylink.payments.PaymentStatus;
+import com.paylink.payments.PaymentUnknown;
 import com.paylink.reconciliation.domain.PaymentRecord;
 import com.paylink.reconciliation.domain.PaymentRecordRepository;
 import com.paylink.shared.Money;
@@ -28,6 +30,26 @@ public class PaymentEventRecorder {
     public PaymentEventRecorder(PaymentRecordRepository repository, Clock clock) {
         this.repository = repository;
         this.clock = clock;
+    }
+
+    @EventListener
+    public void onPaymentSentToBiller(PaymentSentToBiller event) {
+        upsert(
+                event.reference(),
+                event.billerCode(),
+                event.billAmount(),
+                PaymentStatus.SENT_TO_BILLER,
+                event.occurredAt());
+    }
+
+    @EventListener
+    public void onPaymentUnknown(PaymentUnknown event) {
+        upsert(
+                event.reference(),
+                event.billerCode(),
+                event.billAmount(),
+                PaymentStatus.UNKNOWN,
+                event.occurredAt());
     }
 
     @EventListener
