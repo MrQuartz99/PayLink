@@ -1,13 +1,14 @@
 package com.paylink.reconciliation.application;
 
-import com.paylink.payments.PaymentService;
 import com.paylink.payments.PaymentStatus;
-import com.paylink.payments.PaymentView;
 import com.paylink.reconciliation.DifferenceType;
+import com.paylink.reconciliation.ReconciliationCompleted;
 import com.paylink.reconciliation.ReconciliationDifferenceView;
 import com.paylink.reconciliation.ReconciliationReportView;
 import com.paylink.reconciliation.ReconciliationService;
 import com.paylink.reconciliation.ReportStatus;
+import com.paylink.reconciliation.domain.PaymentRecord;
+import com.paylink.reconciliation.domain.PaymentRecordRepository;
 import com.paylink.reconciliation.domain.ReconciliationDifference;
 import com.paylink.reconciliation.domain.ReconciliationReport;
 import com.paylink.reconciliation.domain.ReconciliationReportRepository;
@@ -31,12 +32,14 @@ import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Compares nightly biller settlement CSV files against {@link PaymentService} records (FR-26) and
- * flags discrepancies without mutating payment state or auto-refunding (Hard Case 7).
+ * Compares nightly biller settlement CSV files against the payment records that reconciliation
+ * builds from payment events (FR-26) and flags discrepancies without mutating payment state or
+ * auto-refunding (Hard Case 7).
  */
 @Service
 public class ReconciliationServiceImpl implements ReconciliationService {
@@ -44,17 +47,20 @@ public class ReconciliationServiceImpl implements ReconciliationService {
     private static final Logger log = LoggerFactory.getLogger(ReconciliationServiceImpl.class);
 
     private final SettlementCsvParser csvParser;
-    private final PaymentService paymentService;
+    private final PaymentRecordRepository paymentRecords;
+    private final ApplicationEventPublisher eventPublisher;
     private final ReconciliationReportRepository reportRepository;
     private final Clock clock;
 
     public ReconciliationServiceImpl(
             SettlementCsvParser csvParser,
-            PaymentService paymentService,
+            PaymentRecordRepository paymentRecords,
             ReconciliationReportRepository reportRepository,
-            Clock clock) {
+            Clock clock,
+            ApplicationEventPublisher eventPublisher) {
         this.csvParser = csvParser;
-        this.paymentService = paymentService;
+        this.paymentRecords = paymentRecords;
+        this.eventPublisher = eventPublisher;
         this.reportRepository = reportRepository;
         this.clock = clock;
     }
@@ -85,14 +91,14 @@ public class ReconciliationServiceImpl implements ReconciliationService {
         Instant startOfDay = businessDate.atStartOfDay(ZoneOffset.UTC).toInstant();
         Instant endOfDay = businessDate.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
 
-        List<PaymentView> dayPayments =
-                paymentService.findCreatedBetween(startOfDay, endOfDay).stream()
+        List<PaymentRecord> dayPayments =
+                paymentRecords.findCreatedBetween(startOfDay, endOfDay).stream()
                         .filter(p -> normalizedBiller.equalsIgnoreCase(p.billerCode()))
                         .toList();
 
-        Map<String, PaymentView> paylinkByRef = new LinkedHashMap<>();
-        for (PaymentView payment : dayPayments) {
-            paylinkByRef.put(payment.reference(), payment);
+        Map<String, PaymentRecord> paylinkByRef = new LinkedHashMap<>();
+        for (PaymentRecord payment : dayPayments) {
+            paylinkByRef.put(payment.paymentRef(), payment);
         }
 
         Instant now = clock.instant();
@@ -102,7 +108,7 @@ public class ReconciliationServiceImpl implements ReconciliationService {
 
         for (SettlementRecord record : settlementRecords) {
             seenInSettlement.add(record.paymentRef());
-            PaymentView payment =
+            PaymentRecord payment =
                     resolvePayment(record.paymentRef(), normalizedBiller, paylinkByRef);
             if (payment == null) {
                 differences.add(
@@ -130,7 +136,7 @@ public class ReconciliationServiceImpl implements ReconciliationService {
                                 DifferenceType.STATUS_MISMATCH,
                                 payment.status().name(),
                                 record.status().name(),
-                                payment.billAmount().amount(),
+                                payment.amount(),
                                 record.amount(),
                                 record.currency(),
                                 "PayLink status "
@@ -142,8 +148,8 @@ public class ReconciliationServiceImpl implements ReconciliationService {
             }
 
             boolean amountDiffers =
-                    record.amount().compareTo(payment.billAmount().amount()) != 0
-                            || !record.currency().equalsIgnoreCase(payment.billAmount().currency());
+                    record.amount().compareTo(payment.amount()) != 0
+                            || !record.currency().equalsIgnoreCase(payment.currency());
             if (amountDiffers) {
                 differences.add(
                         new ReconciliationDifference(
@@ -153,13 +159,13 @@ public class ReconciliationServiceImpl implements ReconciliationService {
                                 DifferenceType.AMOUNT_MISMATCH,
                                 payment.status().name(),
                                 record.status().name(),
-                                payment.billAmount().amount(),
+                                payment.amount(),
                                 record.amount(),
                                 record.currency(),
                                 "Amount/currency mismatch: PayLink="
-                                        + payment.billAmount().amount()
+                                        + payment.amount()
                                         + " "
-                                        + payment.billAmount().currency()
+                                        + payment.currency()
                                         + ", Biller="
                                         + record.amount()
                                         + " "
@@ -171,20 +177,20 @@ public class ReconciliationServiceImpl implements ReconciliationService {
             matchedCount++;
         }
 
-        for (PaymentView payment : dayPayments) {
-            if (!seenInSettlement.contains(payment.reference())
+        for (PaymentRecord payment : dayPayments) {
+            if (!seenInSettlement.contains(payment.paymentRef())
                     && expectsSettlementEntry(payment.status())) {
                 differences.add(
                         new ReconciliationDifference(
                                 UUID.randomUUID(),
-                                payment.reference(),
+                                payment.paymentRef(),
                                 null,
                                 DifferenceType.MISSING_IN_SETTLEMENT,
                                 payment.status().name(),
                                 null,
-                                payment.billAmount().amount(),
+                                payment.amount(),
                                 null,
-                                payment.billAmount().currency(),
+                                payment.currency(),
                                 "PayLink payment in status "
                                         + payment.status()
                                         + " missing from biller settlement file",
@@ -210,6 +216,9 @@ public class ReconciliationServiceImpl implements ReconciliationService {
                         differences);
 
         ReconciliationReport saved = reportRepository.save(report);
+        eventPublisher.publishEvent(
+                new ReconciliationCompleted(
+                        saved.id(), normalizedBiller, businessDate, differences.size(), now));
         log.info(
                 "Reconciliation completed for biller={} date={} file={}: matched={}, mismatches={}",
                 normalizedBiller,
@@ -235,14 +244,14 @@ public class ReconciliationServiceImpl implements ReconciliationService {
                 .toList();
     }
 
-    private PaymentView resolvePayment(
-            String paymentRef, String normalizedBiller, Map<String, PaymentView> paylinkByRef) {
-        PaymentView inDay = paylinkByRef.get(paymentRef);
+    private PaymentRecord resolvePayment(
+            String paymentRef, String normalizedBiller, Map<String, PaymentRecord> paylinkByRef) {
+        PaymentRecord inDay = paylinkByRef.get(paymentRef);
         if (inDay != null) {
             return inDay;
         }
-        return paymentService
-                .findByReference(paymentRef)
+        return paymentRecords
+                .findByPaymentRef(paymentRef)
                 .filter(p -> normalizedBiller.equalsIgnoreCase(p.billerCode()))
                 .orElse(null);
     }

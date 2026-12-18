@@ -2,11 +2,12 @@ package com.paylink.reconciliation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.paylink.payments.FakePaymentService;
+import com.paylink.payments.PaymentFailed;
 import com.paylink.payments.PaymentStatus;
-import com.paylink.payments.PaymentView;
+import com.paylink.reconciliation.application.PaymentEventRecorder;
 import com.paylink.reconciliation.application.ReconciliationServiceImpl;
 import com.paylink.reconciliation.application.SettlementCsvParser;
+import com.paylink.reconciliation.domain.PaymentRecord;
 import com.paylink.shared.Money;
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
@@ -28,29 +29,33 @@ class HardCase7_SettlementMismatchTest {
 
     @Test
     void settlementSaysSettledWhilePayLinkHasFailedFlagsStatusMismatchWithoutMutatingPayment() {
-        FakePaymentService paymentService = new FakePaymentService();
+        InMemoryPaymentRecordRepository paymentRecords = new InMemoryPaymentRecordRepository();
         ReconciliationServiceImplTest.InMemoryReportRepository reportRepository =
                 new ReconciliationServiceImplTest.InMemoryReportRepository();
         Clock clock = Clock.fixed(Instant.parse("2026-12-09T02:00:00Z"), ZoneOffset.UTC);
         ReconciliationServiceImpl reconciliationService =
                 new ReconciliationServiceImpl(
-                        new SettlementCsvParser(), paymentService, reportRepository, clock);
+                        new SettlementCsvParser(),
+                        paymentRecords,
+                        reportRepository,
+                        clock,
+                        event -> {});
 
+        // PayLink's payment fails; reconciliation learns of it from the payment event.
         Instant paymentTime = Instant.parse("2026-12-08T14:20:00Z");
-        paymentService.preset(
-                new PaymentView(
-                        UUID.randomUUID(),
-                        "PAY-20261208-0099",
-                        UUID.randomUUID(),
-                        null,
-                        UUID.randomUUID(),
-                        "ELECTROCO",
-                        Money.of("420.00"),
-                        Money.of("2.50"),
-                        Money.of("422.50"),
-                        PaymentStatus.FAILED,
-                        paymentTime,
-                        paymentTime));
+        new PaymentEventRecorder(paymentRecords, clock)
+                .onPaymentFailed(
+                        new PaymentFailed(
+                                "PAY-20261208-0099",
+                                UUID.randomUUID(),
+                                UUID.randomUUID(),
+                                null,
+                                "ELECTROCO",
+                                Money.of("420.00"),
+                                Money.of("2.50"),
+                                Money.of("422.50"),
+                                "Biller timeout",
+                                paymentTime));
 
         String csv =
                 "payment_ref,biller_reference,meter_number,amount,currency,status,settled_at\n"
@@ -76,10 +81,9 @@ class HardCase7_SettlementMismatchTest {
         assertThat(diff.billerStatus()).isEqualTo("SETTLED");
         assertThat(diff.billerAmount()).isEqualByComparingTo(new BigDecimal("420.00"));
 
-        // Payment must remain FAILED and no biller result / auto-refund transition may be
-        // triggered.
-        PaymentView after = paymentService.findByReference("PAY-20261208-0099").orElseThrow();
+        // Reconciliation only reads its own copy: the recorded status stays FAILED and no
+        // refund or biller result is triggered.
+        PaymentRecord after = paymentRecords.findByPaymentRef("PAY-20261208-0099").orElseThrow();
         assertThat(after.status()).isEqualTo(PaymentStatus.FAILED);
-        assertThat(paymentService.billerResults()).isEmpty();
     }
 }

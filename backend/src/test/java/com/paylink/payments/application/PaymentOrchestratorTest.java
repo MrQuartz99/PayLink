@@ -21,7 +21,9 @@ import com.paylink.payments.PaymentCompleted;
 import com.paylink.payments.PaymentFailed;
 import com.paylink.payments.PaymentRefunded;
 import com.paylink.payments.PaymentResult;
+import com.paylink.payments.PaymentSentToBiller;
 import com.paylink.payments.PaymentStatus;
+import com.paylink.payments.PaymentUnknown;
 import com.paylink.payments.PaymentView;
 import com.paylink.payments.domain.BillInquiry;
 import com.paylink.payments.domain.BillInquiryRepository;
@@ -227,8 +229,8 @@ class PaymentOrchestratorTest {
         assertThat(walletService.balanceOf(customerWalletId).held()).isEqualTo(Money.zero());
         assertThat(walletService.balanceOf(feeWalletId).available()).isEqualTo(Money.of("2.50"));
 
-        assertThat(publishedEvents).hasSize(1);
-        assertThat(publishedEvents.getFirst()).isInstanceOf(PaymentCompleted.class);
+        assertThat(outcomeEvents()).hasSize(1);
+        assertThat(outcomeEvents().getFirst()).isInstanceOf(PaymentCompleted.class);
 
         Optional<PaymentView> view = orchestrator.findByReference(result.reference());
         assertThat(view).isPresent();
@@ -333,7 +335,7 @@ class PaymentOrchestratorTest {
                 .isEqualTo(Money.of("1000.00"));
         assertThat(walletService.balanceOf(customerWalletId).held()).isEqualTo(Money.zero());
         assertThat(walletService.balanceOf(feeWalletId).available()).isEqualTo(Money.zero());
-        assertThat(publishedEvents)
+        assertThat(outcomeEvents())
                 .hasSize(2)
                 .satisfiesExactly(
                         first -> assertThat(first).isInstanceOf(PaymentFailed.class),
@@ -358,7 +360,9 @@ class PaymentOrchestratorTest {
         assertThat(walletService.balanceOf(customerWalletId).available())
                 .isEqualTo(Money.of("647.50"));
         assertThat(walletService.balanceOf(customerWalletId).held()).isEqualTo(Money.of("352.50"));
-        assertThat(publishedEvents).isEmpty();
+        assertThat(outcomeEvents()).isEmpty();
+        assertThat(publishedEvents)
+                .hasExactlyElementsOfTypes(PaymentSentToBiller.class, PaymentUnknown.class);
     }
 
     @Test
@@ -585,7 +589,7 @@ class PaymentOrchestratorTest {
         assertThat(orchestrator.findByReference(result.reference()).orElseThrow().status())
                 .isEqualTo(PaymentStatus.UNKNOWN);
         assertThat(walletService.balanceOf(customerWalletId).held()).isEqualTo(Money.of("352.50"));
-        assertThat(publishedEvents).isEmpty();
+        assertThat(outcomeEvents()).isEmpty();
     }
 
     @Test
@@ -616,7 +620,7 @@ class PaymentOrchestratorTest {
                 .isEqualTo(Money.of("647.50"));
         assertThat(walletService.balanceOf(customerWalletId).held()).isEqualTo(Money.zero());
         assertThat(walletService.balanceOf(feeWalletId).available()).isEqualTo(Money.of("2.50"));
-        assertThat(publishedEvents).singleElement().isInstanceOf(PaymentCompleted.class);
+        assertThat(outcomeEvents()).singleElement().isInstanceOf(PaymentCompleted.class);
     }
 
     @Test
@@ -658,7 +662,7 @@ class PaymentOrchestratorTest {
         assertThat(orchestrator.findByReference(result.reference()).orElseThrow().status())
                 .isEqualTo(PaymentStatus.COMPLETED);
         assertThat(walletService.balanceOf(customerWalletId).held()).isEqualTo(Money.zero());
-        assertThat(publishedEvents).hasSize(1);
+        assertThat(outcomeEvents()).hasSize(1);
 
         assertThatThrownBy(
                         () ->
@@ -722,5 +726,12 @@ class PaymentOrchestratorTest {
                                             && t.status() == RetryTaskStatus.PENDING)
                     .forEach(t -> t.markCancelled(now));
         }
+    }
+
+    /** Final-outcome events only; lifecycle events (sent to biller, unknown) are left out. */
+    private List<Object> outcomeEvents() {
+        return publishedEvents.stream()
+                .filter(e -> !(e instanceof PaymentSentToBiller) && !(e instanceof PaymentUnknown))
+                .toList();
     }
 }
