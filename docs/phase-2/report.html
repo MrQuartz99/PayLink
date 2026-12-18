@@ -45,6 +45,11 @@
   .flow { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 6px 0; font-size: 8.4pt; }
   .flow span { border: 1px solid #b9cfd3; background: #f2f8f8; border-radius: 6px; padding: 3px 8px; }
   .flow i { color: #6b7280; font-style: normal; }
+.shots { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px 14px; margin-top: 8px; }
+  .shots figure { margin: 0; break-inside: avoid; }
+  .shots img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-radius: 7px; border: 1px solid #cfdcdf; display: block; }
+  .shots figcaption { font-size: 8.4pt; color: #374151; margin-top: 3px; line-height: 1.3; }
+  .shots figcaption b { color: #0f3b46; }
 </style>
 </head>
 <body>
@@ -82,6 +87,18 @@
   <tr><td>Final report, README, 8-minute demo (5)</td><td>This report; README two-command start (clean-clone checked 18 Dec); demo video</td><td><span class="tag part">REPORT DONE</span><br><span class="small">video §9</span></td></tr>
   <tr><td>Prompt log ≥ 5 new entries, ≥ 5 rejected/fixed</td><td><code>docs/prompt-log.md</code>: 33 Phase 2 entries, 29 fixed (§8)</td><td><span class="tag ok">COMPLETE</span></td></tr>
 </table>
+
+<!-- ============ 0 UI ============ -->
+<h2 class="pb">PayLink at a glance</h2>
+<p>Screens from the running Docker Compose stack (18 December 2026), signed in with the four demo roles: customer, agent, support and admin. The UI is React 19 + TypeScript; every amount is shown from decimal strings, never floating point.</p>
+<div class="shots">
+  <figure><img src="../screenshots/sign-in.jpg" alt="Sign in"><figcaption><b>Sign in</b>: demo role buttons; HTTP Basic, BCrypt hashes</figcaption></figure>
+  <figure><img src="../screenshots/customer-wallet.jpg" alt="Customer home"><figcaption><b>Customer home</b>: balance from the ledger, daily limit, recent payments</figcaption></figure>
+  <figure><img src="../screenshots/customer-pay-review.jpg" alt="Review step"><figcaption><b>Review step</b>: bill, fee and total; protected by an idempotency key</figcaption></figure>
+  <figure><img src="../screenshots/agent-pay.jpg" alt="Agent pay"><figcaption><b>Agent pay</b>: find a customer by phone, quote, 40% fee commission on completion</figcaption></figure>
+  <figure><img src="../screenshots/admin-dashboard.jpg" alt="Admin dashboard"><figcaption><b>Admin dashboard</b>: daily payments, fees, commissions, failures</figcaption></figure>
+  <figure><img src="../screenshots/admin-audit-log.jpg" alt="Audit log"><figcaption><b>Audit log</b>: append-only who / when / why for every money movement</figcaption></figure>
+</div>
 
 <!-- ============ 1 ARCHITECTURE ============ -->
 <h2 class="pb">1. Architecture overview</h2>
