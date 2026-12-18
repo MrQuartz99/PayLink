@@ -3,8 +3,9 @@
 Our choice ([ADR-0001](../adr/0001-architecture-style.md)) is a **hexagonal modular monolith** with
 one PostgreSQL database (a schema per module) and in-process events between modules. Notifications
 moved onto RabbitMQ with a transactional outbox
-([ADR-0004](../adr/0004-notification-broker-and-outbox.md)). Reconciliation runs as a scheduled
-nightly job inside the monolith; it is not on the broker yet (see the report's open items). Billers sit behind per-biller
+([ADR-0004](../adr/0004-notification-broker-and-outbox.md)). Reconciliation is fed by payment
+events into its own table and compares settlement files nightly
+([ADR-0005](../adr/0005-reconciliation-events.md), PR #95). Billers sit behind per-biller
 Resilience4j timeouts, bulkheads and circuit breakers ([ADR-0003](../adr/0003-biller-resilience.md)).
 
 ## Performance
