@@ -79,4 +79,25 @@ class DemoDataSeederTest {
         assertThat(balance.available())
                 .isEqualTo(Money.of(accountsProperties.demo().openingBalance()));
     }
+
+    @Test
+    void demoAgentWalletGetsItsOpeningFloatOnlyOnce() {
+        UUID demoAgentId =
+                accountsProperties.demo().users().stream()
+                        .filter(user -> user.username().equals("agent"))
+                        .findFirst()
+                        .orElseThrow()
+                        .subjectId();
+        var walletId = walletService.walletIdOf(demoAgentId);
+        var before = walletService.balanceOf(walletId);
+
+        seeder.run(Mockito.mock(ApplicationArguments.class));
+
+        // Agent payments are funded from the agent wallet (FR-17), so the demo agent needs a
+        // float; other tests may already have spent some, so check it was credited and not twice.
+        assertThat(before.available().amount())
+                .isPositive()
+                .isLessThanOrEqualTo(accountsProperties.demo().agentOpeningBalance());
+        assertThat(walletService.balanceOf(walletId)).isEqualTo(before);
+    }
 }

@@ -53,6 +53,8 @@ paylink:
       enabled: ${PAYLINK_DEMO_ENABLED:true}
       password: ${PAYLINK_DEMO_PASSWORD:demo}
       opening-balance: 5000.00
+      # Float for the demo agent's wallet: agent payments are funded from it (FR-17).
+      agent-opening-balance: 2000.00
       users:
         - username: customer
           role: CUSTOMER
