@@ -4,6 +4,7 @@ import com.paylink.integration.BillerOutcome;
 import com.paylink.integration.BillerResultReceived;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.sql.Timestamp;
 import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -59,7 +60,7 @@ public class TopUpNetCallbackService {
                             callback.currency(),
                             callback.errorCode(),
                             callback.message(),
-                            callback.occurredAt());
+                            timestampOf(callback.occurredAt()));
             inserted = insertedId != null;
         } catch (EmptyResultDataAccessException duplicate) {
             inserted = false;
@@ -98,6 +99,11 @@ public class TopUpNetCallbackService {
                         callback.occurredAt()));
 
         return new CallbackResult(callback.paymentRef(), "PROCESSED");
+    }
+
+    /** The PostgreSQL driver cannot bind {@link java.time.Instant} directly; a Timestamp can. */
+    private static Timestamp timestampOf(java.time.Instant instant) {
+        return instant == null ? null : Timestamp.from(instant);
     }
 
     static BigDecimal callbackAmount(String value) {

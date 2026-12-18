@@ -4,6 +4,7 @@ import com.paylink.accounts.LedgerEntryType;
 import com.paylink.accounts.VerificationLevel;
 import com.paylink.accounts.WalletService;
 import com.paylink.accounts.domain.WalletOwnerType;
+import com.paylink.accounts.domain.WalletRepository;
 import com.paylink.accounts.persistence.AgentEntity;
 import com.paylink.accounts.persistence.AgentJpaRepository;
 import com.paylink.accounts.persistence.CustomerEntity;
@@ -39,6 +40,9 @@ public class DemoDataSeeder implements ApplicationRunner {
     private final PasswordEncoder passwordEncoder;
     private final WalletOpening walletOpening;
     private final WalletService walletService;
+    private final WalletRepository walletRepository;
+
+    private static final String AGENT_OPENING_REFERENCE = "DEMO-AGENT-OPENING";
 
     public DemoDataSeeder(
             AccountsProperties accountsProperties,
@@ -48,7 +52,8 @@ public class DemoDataSeeder implements ApplicationRunner {
             UserAccountJpaRepository userAccountRepository,
             PasswordEncoder passwordEncoder,
             WalletOpening walletOpening,
-            WalletService walletService) {
+            WalletService walletService,
+            WalletRepository walletRepository) {
         this.accountsProperties = accountsProperties;
         this.customerRepository = customerRepository;
         this.agentRepository = agentRepository;
@@ -57,6 +62,7 @@ public class DemoDataSeeder implements ApplicationRunner {
         this.passwordEncoder = passwordEncoder;
         this.walletOpening = walletOpening;
         this.walletService = walletService;
+        this.walletRepository = walletRepository;
     }
 
     @Override
@@ -80,6 +86,31 @@ public class DemoDataSeeder implements ApplicationRunner {
                             user.subjectId(),
                             Instant.now()));
             seedWallet(user, demo);
+        }
+        creditAgentFloats(demo);
+    }
+
+    /**
+     * Agent payments are funded from the agent's wallet (FR-17), so each demo agent gets the
+     * configured float once. Checked by ledger reference rather than at creation, so a database
+     * seeded before this setting existed is topped up on the next start, and never twice.
+     */
+    private void creditAgentFloats(AccountsProperties.Demo demo) {
+        if (demo.agentOpeningBalance().signum() == 0) {
+            return;
+        }
+        for (AccountsProperties.DemoUser user : demo.users()) {
+            if (!"AGENT".equals(user.role())) {
+                continue;
+            }
+            UUID walletId = walletOpening.open(user.subjectId(), WalletOwnerType.AGENT);
+            if (!walletRepository.hasEntry(walletId, AGENT_OPENING_REFERENCE)) {
+                walletService.credit(
+                        walletId,
+                        Money.of(demo.agentOpeningBalance()),
+                        LedgerEntryType.TOP_UP,
+                        AGENT_OPENING_REFERENCE);
+            }
         }
     }
 

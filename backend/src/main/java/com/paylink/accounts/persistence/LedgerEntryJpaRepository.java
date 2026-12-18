@@ -31,4 +31,6 @@ public interface LedgerEntryJpaRepository extends JpaRepository<LedgerEntryEntit
 
     Page<LedgerEntryEntity> findByWalletIdAndTypeOrderByCreatedAtDescIdAsc(
             UUID walletId, LedgerEntryType type, Pageable pageable);
+
+    boolean existsByWalletIdAndReference(UUID walletId, String reference);
 }

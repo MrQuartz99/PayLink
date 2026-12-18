@@ -33,6 +33,7 @@ public record AccountsProperties(
             boolean enabled,
             @NotBlank String password,
             @NotNull @DecimalMin("0.00") BigDecimal openingBalance,
+            @NotNull @DecimalMin("0.00") BigDecimal agentOpeningBalance,
             @NotEmpty List<@Valid DemoUser> users) {}
 
     /**

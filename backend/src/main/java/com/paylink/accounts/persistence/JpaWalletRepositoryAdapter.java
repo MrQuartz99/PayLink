@@ -52,6 +52,11 @@ public class JpaWalletRepositoryAdapter implements WalletRepository {
     }
 
     @Override
+    public boolean hasEntry(UUID walletId, String reference) {
+        return ledgerEntryJpaRepository.existsByWalletIdAndReference(walletId, reference);
+    }
+
+    @Override
     public Wallet balances(UUID walletId) {
         LedgerEntryJpaRepository.BalanceProjection sums =
                 ledgerEntryJpaRepository.sumsByWalletId(walletId);
