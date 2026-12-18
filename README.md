@@ -9,6 +9,16 @@ twice or losing money when a biller is slow, down or answers late.
 > Year-work project. The team workflow, rules and definition of done are in **[AGENTS.md](AGENTS.md)**.
 > Read it before your first commit.
 
+## Screenshots
+
+| Sign in (demo roles) | Review: bill, fee and total before paying |
+|---|---|
+| ![Sign-in page with demo role buttons](docs/screenshots/sign-in.jpg) | ![Review step showing bill amount, service fee and total](docs/screenshots/customer-pay-review.jpg) |
+| **Agent pay on behalf of a customer** | **Admin dashboard** |
+| ![Agent pay with customer lookup and payment summary](docs/screenshots/agent-pay.jpg) | ![Admin dashboard with daily payments, fees, commissions and failures](docs/screenshots/admin-dashboard.jpg) |
+| **Audit log (append-only)** | **Customer home: wallet from the ledger** |
+| ![Audit log of money movements](docs/screenshots/admin-audit-log.jpg) | ![Customer home with wallet balance](docs/screenshots/customer-wallet.jpg) |
+
 ---
 
 ## Stack

@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PayLink — Phase 2 Final Report</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm 18mm 14mm;
+    @bottom-left { content: "PayLink Year-Work Project — Phase 2 Final Report"; font: 8pt "Segoe UI", sans-serif; color: #6b7280; }
+    @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 8pt "Segoe UI", sans-serif; color: #6b7280; } }
+  * { box-sizing: border-box; }
+  body { font: 9.4pt/1.45 "Segoe UI", system-ui, sans-serif; color: #1f2937; margin: 0; }
+  h1 { font-size: 24pt; margin: 6px 0 4px; }
+  h2 { font-size: 13.5pt; color: #0f3b46; margin: 18px 0 6px; padding-bottom: 3px; border-bottom: 2px solid #d6e4e7; }
+  h3 { font-size: 10.5pt; margin: 12px 0 4px; color: #0f3b46; }
+  p { margin: 4px 0 6px; }
+  code { font: 8.4pt Consolas, monospace; background: #eef3f4; padding: 0 3px; border-radius: 3px; }
+  pre { font: 7.9pt/1.35 Consolas, monospace; background: #f4f7f8; border: 1px solid #dde7ea; border-radius: 6px; padding: 6px 8px; margin: 4px 0 6px; white-space: pre-wrap; break-inside: avoid; }
+  table { width: 100%; border-collapse: collapse; margin: 4px 0 8px; font-size: 8.6pt; break-inside: auto; }
+  th { background: #13343d; color: #fff; text-align: left; padding: 5px 6px; font-weight: 600; }
+  td { padding: 4px 6px; border-bottom: 1px solid #e3e9eb; vertical-align: top; }
+  tr { break-inside: avoid; }
+  tr:nth-child(even) td { background: #f8fafb; }
+  .banner { background: linear-gradient(120deg, #0b2a33, #155e63 60%, #1d7a72); color: #fff; border-radius: 12px; padding: 18px 22px 20px; }
+  .banner .pill { display: inline-block; border: 1px solid rgba(255,255,255,.45); border-radius: 999px; padding: 2px 12px; font-size: 7.8pt; letter-spacing: .06em; text-transform: uppercase; }
+  .banner p { color: #d5ecea; font-size: 10.5pt; margin: 0; }
+  .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 4px; }
+  .card { border: 1px solid #dbe4e6; border-radius: 8px; padding: 7px 10px; }
+  .card .k { font-size: 7.2pt; letter-spacing: .06em; text-transform: uppercase; color: #6b7280; }
+  .card .v { font-weight: 700; font-size: 10.5pt; margin-top: 2px; }
+  .tag { display: inline-block; font-size: 7.2pt; font-weight: 700; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+  .ok { background: #dcf3e4; color: #146c37; border: 1px solid #a9dfbd; }
+  .part { background: #fff1d6; color: #8a5300; border: 1px solid #f0cf8b; }
+  .todo { background: #fde2e2; color: #9b1c1c; border: 1px solid #f3b4b4; }
+  .note { border-left: 4px solid #1d7a72; background: #f2f8f7; padding: 6px 10px; border-radius: 0 6px 6px 0; margin: 6px 0; break-inside: avoid; }
+  .warn { border-left-color: #d08a12; background: #fff8ea; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .pattern { border: 1px solid #dbe4e6; border-radius: 8px; padding: 6px 10px; margin: 6px 0; break-inside: avoid; }
+  .pattern h3 { margin-top: 2px; }
+  .lbl { font-weight: 700; color: #0f3b46; }
+  .pb { break-before: page; }
+  .small { font-size: 8pt; color: #4b5563; }
+  .stat { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 6px 0 8px; }
+  .stat div { border: 1px solid #dbe4e6; border-radius: 8px; padding: 6px 10px; }
+  .stat b { display: block; font-size: 15pt; color: #0f3b46; }
+  .flow { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 6px 0; font-size: 8.4pt; }
+  .flow span { border: 1px solid #b9cfd3; background: #f2f8f8; border-radius: 6px; padding: 3px 8px; }
+  .flow i { color: #6b7280; font-style: normal; }
+.shots { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px 14px; margin-top: 8px; }
+  .shots figure { margin: 0; break-inside: avoid; }
+  .shots img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-radius: 7px; border: 1px solid #cfdcdf; display: block; }
+  .shots figcaption { font-size: 8.4pt; color: #374151; margin-top: 3px; line-height: 1.3; }
+  .shots figcaption b { color: #0f3b46; }
+</style>
+</head>
+<body>
+
+<div class="banner">
+  <span class="pill">Year-work project · Phase 2 final submission (70 points)</span>
+  <h1>PayLink Backend System</h1>
+  <p>Bill-Payment &amp; Digital-Wallet Platform: working system, design patterns, architecture evolution, local CI/CD and AI lessons</p>
+</div>
+
+<div class="cards">
+  <div class="card"><div class="k">Repository</div><div class="v">MrQuartz99/PayLink</div></div>
+  <div class="card"><div class="k">Release tag</div><div class="v"><code>final</code></div></div>
+  <div class="card"><div class="k">Tests on main</div><div class="v">400 green · 95.4% domain</div></div>
+  <div class="card"><div class="k">Submission date</div><div class="v">18 December 2026</div></div>
+</div>
+
+<h2>Team, roles and module ownership (Phase 2)</h2>
+<table>
+  <tr><th>Member</th><th>Student ID</th><th>GitHub</th><th>Phase 2 role</th><th>Modules owned</th></tr>
+  <tr><td><b>Mostafa Essam</b> (A)</td><td>20240595</td><td><code>@MrQuartz99</code></td><td>Quality &amp; DevOps lead (tags <code>final</code>)</td><td><code>accounts</code>, <code>catalog</code>, <code>audit</code>, security, Docker, JaCoCo gate, local deploy</td></tr>
+  <tr><td><b>Bassam Hendy</b> (B)</td><td>20242070</td><td><code>@Bassam-hendy</code></td><td>Architecture lead</td><td><code>payments</code>: states, idempotency, orchestration, retries, refunds; support and admin read APIs; NFR-2 load test</td></tr>
+  <tr><td><b>Omar Nasser</b> (C)</td><td>20240388</td><td><code>@Omar20240388</code></td><td>Integration lead</td><td><code>integration</code>: factory, 4 adapters, callbacks, Resilience4j; <code>mock-billers/</code>; ElectroCo v2</td></tr>
+  <tr><td><b>Ahmed Zakaria</b> (D)</td><td>20240046</td><td><code>@ahmedZakaria19</code></td><td>Requirements &amp; design lead</td><td><code>fees</code>, <code>fraud</code>, <code>notifications</code>, <code>reconciliation</code></td></tr>
+</table>
+
+<h2>Phase 2 deliverables and grading traceability</h2>
+<table>
+  <tr><th style="width:31%">Rubric criterion (pts)</th><th>Where to find it</th><th style="width:11%">Status</th></tr>
+  <tr><td>TDD evidence and coverage &gt; 70% (10)</td><td>6 test → code → refactor sequences on <code>main</code> (§3); JaCoCo gate in <code>backend/pom.xml</code>; 95.4% line coverage on <code>*.domain</code></td><td><span class="tag ok">COMPLETE</span></td></tr>
+  <tr><td>Design patterns with AI critique (10)</td><td>§2 and <code>docs/phase-2/pattern-catalogue.md</code> (5 notes + folder map)</td><td><span class="tag ok">COMPLETE</span></td></tr>
+  <tr><td>ADRs, quality analysis, event-driven evolution (10)</td><td><code>docs/adr/0001–0005</code>; §5 and <code>docs/phase-2/quality-analysis.md</code>; Notifications on RabbitMQ with outbox; Reconciliation fed by payment events (PR #95)</td><td><span class="tag ok">COMPLETE</span></td></tr>
+  <tr><td>ElectroCo v2 absorbed in integration only (5)</td><td>§4: production code changed only in <code>integration/electroco</code></td><td><span class="tag ok">COMPLETE</span></td></tr>
+  <tr><td>Pipeline, local deploy, health check, rollback, comparison (10)</td><td>§6–§7, <code>.github/workflows/ci.yml</code>, <code>scripts/deploy-local.sh</code>, <code>docs/phase-2/deployment.md</code></td><td><span class="tag ok">COMPLETE</span></td></tr>
+  <tr><td>Final report, README, 8-minute demo (5)</td><td>This report; README two-command start (clean-clone checked 18 Dec); demo video</td><td><span class="tag part">REPORT DONE</span></td></tr>
+  <tr><td>Prompt log ≥ 5 new entries, ≥ 5 rejected/fixed</td><td><code>docs/prompt-log.md</code>: 33 Phase 2 entries, 29 fixed (§8)</td><td><span class="tag ok">COMPLETE</span></td></tr>
+</table>
+
+<!-- ============ 0 UI ============ -->
+<h2 class="pb">PayLink at a glance</h2>
+<p>Screens from the running Docker Compose stack (18 December 2026), signed in with the four demo roles: customer, agent, support and admin. The UI is React 19 + TypeScript; every amount is shown from decimal strings, never floating point.</p>
+<div class="shots">
+  <figure><img src="../screenshots/sign-in.jpg" alt="Sign in"><figcaption><b>Sign in</b>: demo role buttons; HTTP Basic, BCrypt hashes</figcaption></figure>
+  <figure><img src="../screenshots/customer-wallet.jpg" alt="Customer home"><figcaption><b>Customer home</b>: balance from the ledger, daily limit, recent payments</figcaption></figure>
+  <figure><img src="../screenshots/customer-pay-review.jpg" alt="Review step"><figcaption><b>Review step</b>: bill, fee and total; protected by an idempotency key</figcaption></figure>
+  <figure><img src="../screenshots/agent-pay.jpg" alt="Agent pay"><figcaption><b>Agent pay</b>: find a customer by phone, quote, 40% fee commission on completion</figcaption></figure>
+  <figure><img src="../screenshots/admin-dashboard.jpg" alt="Admin dashboard"><figcaption><b>Admin dashboard</b>: daily payments, fees, commissions, failures</figcaption></figure>
+  <figure><img src="../screenshots/admin-audit-log.jpg" alt="Audit log"><figcaption><b>Audit log</b>: append-only who / when / why for every money movement</figcaption></figure>
+</div>
+
+<!-- ============ 1 ARCHITECTURE ============ -->
+<h2 class="pb">1. Architecture overview</h2>
+<p>PayLink is a <b>hexagonal modular monolith</b> (ADR-0001) built with Java 21, Spring Boot 4.2 and Spring Modulith, on one PostgreSQL 18 database with a schema per module and Flyway migrations. Each module exposes a public API in its root package and keeps <code>domain</code>, <code>application</code>, <code>web</code> and <code>persistence</code> private; <code>ModularityTests</code> (<code>ApplicationModules.verify()</code>) fails the build on any illegal import.</p>
+<table>
+  <tr><th>Module</th><th>Owns</th><th>Talks to others through</th></tr>
+  <tr><td><code>accounts</code></td><td>Customers, agents, wallets, append-only ledger, holds, top-ups, refunds</td><td><code>WalletService</code> port (hold / capture / release / credit, row lock)</td></tr>
+  <tr><td><code>catalog</code></td><td>Billers, services, input fields, min/max, enabled flag</td><td><code>CatalogService</code> read API</td></tr>
+  <tr><td><code>payments</code></td><td>Payment life cycle (State), idempotency, orchestration, retries (Command)</td><td>Calls fraud, fees, accounts, integration ports; publishes payment events</td></tr>
+  <tr><td><code>integration</code></td><td>One adapter per biller, Factory, timeouts, bulkheads, breakers, callbacks</td><td><code>BillerGateway</code> + <code>BillerResultReceived</code> event</td></tr>
+  <tr><td><code>fees</code> / <code>fraud</code></td><td>Fee strategies and commission / rule chain and limits</td><td><code>FeeService</code> / <code>FraudCheckService</code></td></tr>
+  <tr><td><code>notifications</code></td><td>SMS, email, push with templates and retries</td><td><b>Events → outbox → RabbitMQ</b></td></tr>
+  <tr><td><code>reconciliation</code></td><td>Nightly settlement comparison and difference report</td><td>Subscribes to payment events into its own <code>payment_record</code> table; nightly job compares; publishes <code>ReconciliationCompleted</code></td></tr>
+  <tr><td><code>audit</code></td><td>Append-only who / when / why for every money movement and admin action</td><td>Listens to events (<code>AuditEventListener</code>)</td></tr>
+</table>
+<h3>Architecture styles and where we use each</h3>
+<table>
+  <tr><th style="width:21%">Style / pattern</th><th style="width:27%">Where in PayLink</th><th>How it works here, and why</th></tr>
+  <tr><td><b>Modular monolith</b></td><td>The whole backend</td><td>One Spring Boot deployable with 9 modules (one per package under <code>com.paylink</code>). Boundaries are verified on every build by Spring Modulith (<code>ModularityTests</code>). Chosen over microservices in ADR-0001: a hold and capture stay in one ACID transaction, with no saga.</td></tr>
+  <tr><td><b>Hexagonal</b> (ports and adapters)</td><td>Inside every module</td><td><code>domain</code> is plain Java with ports (e.g. <code>WalletRepository</code>, <code>BillerGateway</code>); <code>web</code> holds inbound adapters (REST controllers), <code>persistence</code> holds outbound adapters (JPA), and <code>application</code> wires them. Domain logic is unit-tested without Spring, and the 4 biller adapters plug into one port.</td></tr>
+  <tr><td><b>Layered / 3-tier (n-tier)</b></td><td>Deployment: <code>frontend</code> → <code>backend</code> → <code>postgres</code> containers</td><td>Presentation (React SPA served by nginx), business logic (Spring Boot REST API), data (PostgreSQL 18). Each tier is its own Docker image in <code>docker-compose.yml</code>. Inside a module, a request goes web → application → domain → persistence.</td></tr>
+  <tr><td><b>Client–server (REST)</b></td><td>Frontend ↔ backend; backend → billers</td><td>41 REST endpoints documented with OpenAPI. The backend is a client of the billers over REST+HMAC (ElectroCo), SOAP (AquaCo), REST (TopUpNet) and CSV batch (NetCo).</td></tr>
+  <tr><td><b>Implicit invocation</b> (in-process publish / subscribe)</td><td>Between modules: <code>payments</code>, <code>accounts</code>, <code>catalog</code>, <code>fees</code>, <code>fraud</code>, <code>integration</code> → <code>audit</code>, <code>notifications</code>, <code>payments</code>, <code>reconciliation</code></td><td>Modules publish Spring application events (<code>MoneyMoved</code>, <code>AdminActionPerformed</code>, <code>PaymentCompleted</code> / <code>Failed</code> / <code>Refunded</code>, <code>BillerResultReceived</code>) without knowing who listens. <code>AuditEventListener</code>, <code>NotificationOutboxWriter</code> and <code>BillerResultEventListener</code> subscribe. Listeners are synchronous, so the audit row and outbox row commit with the money movement.</td></tr>
+  <tr><td><b>Messaging</b> (message queue) + <b>transactional outbox</b></td><td><code>notifications</code> ↔ RabbitMQ (ADR-0004)</td><td>Outbox table → scheduled relay → durable RabbitMQ direct exchange → queue → <code>RabbitNotificationListener</code> → SMS, email or push provider. Asynchronous, at least once, up to 3 attempts. Point-to-point (one queue, one consumer), not a fan-out topic. Payments never wait for the broker or the provider (hard case 5).</td></tr>
+  <tr><td><b>Asynchronous callback</b> (webhook)</td><td><code>integration/topupnet</code></td><td>TopUpNet accepts a top-up and calls us back later on a signed endpoint (HMAC-SHA256 with a timestamp freshness check). Duplicate callbacks are stored once and applied once (hard case 6).</td></tr>
+  <tr><td><b>Batch / scheduled processing</b></td><td><code>reconciliation</code>; <code>payments</code> retry worker; notification outbox relay</td><td>Nightly cron job: parse settlement CSV → match with the payments recorded from events → store a difference report (hard case 7). The retry worker (1, 5 and 15 min) and the outbox relay are scheduled pollers over database tables.</td></tr>
+  <tr><td><b>Database per module</b> (schema ownership)</td><td>Data tier</td><td>One PostgreSQL instance, one schema per module (<code>accounts</code>, <code>payments</code>, …); no module reads another's tables. The ledger is append-only, so a balance is a <code>SUM()</code> of entries and never a stored column.</td></tr>
+  <tr><td><b>Microservices</b>: <i>not used</i></td><td>(only the mock billers run as a separate Node service)</td><td>Rejected in ADR-0001: team size, and cross-service money movement would need sagas. Modules talk through public APIs and events, so one (e.g. notifications) could be split out later. The <code>mock-billers</code> container only simulates the external billers.</td></tr>
+</table>
+<h3>Pay-a-bill flow</h3>
+<div class="flow"><span>POST /payments + Idempotency-Key</span><i>→</i><span>fraud chain</span><i>→</i><span>fee strategy</span><i>→</i><span>wallet hold (row lock)</span><i>→</i><span>FUNDS_HELD</span><i>→</i><span>factory → adapter (outside tx)</span><i>→</i><span>COMPLETED / FAILED + refund / UNKNOWN + retry task</span><i>→</i><span>event → audit, outbox → RabbitMQ → SMS</span></div>
+<h3>Event-driven evolution (brief item 4)</h3>
+<p><b>Notifications</b> moved from in-process calls to the broker (ADR-0004). When a payment completes, the notification is written to an <b>outbox table in the same transaction</b>; a relay publishes it to RabbitMQ and a listener delivers it with up to 3 attempts. Payments therefore never wait for, or fail because of, RabbitMQ or an SMS provider (hard case 5). RabbitMQ runs in Docker Compose next to PostgreSQL. <b>Reconciliation</b> no longer calls the payments module (ADR-0005, PR #95). It subscribes to <code>PaymentSentToBiller</code>, <code>PaymentUnknown</code>, <code>PaymentCompleted</code>, <code>PaymentFailed</code> and <code>PaymentRefunded</code>, keeps its own <code>payment_record</code> table in the same transaction as the payment, compares each settlement file against it, and publishes <code>ReconciliationCompleted</code>. It uses the in-process event bus, not RabbitMQ: it lives in the same process and must see every committed payment exactly once.</p>
+
+<!-- ============ 2 PATTERNS ============ -->
+<h2 class="pb">2. Pattern catalogue</h2>
+<p>Full notes with longer code are in <code>docs/phase-2/pattern-catalogue.md</code>. Prompts and verdicts are quoted from <code>docs/prompt-log.md</code>; "before" code is from the commit named.</p>
+<table>
+  <tr><th>Pattern</th><th>Real problem</th><th>Folders</th></tr>
+  <tr><td><b>State</b></td><td>Only brief 2.5 transitions; never <code>UNKNOWN → REFUNDED</code></td><td><code>payments/domain/*State.java</code>, <code>PaymentStates</code>, <code>Payment</code></td></tr>
+  <tr><td><b>Adapter</b></td><td>REST+HMAC, SOAP, async callback, CSV batch behind one interface</td><td><code>integration/{electroco,aquaco,topupnet,netco}</code></td></tr>
+  <tr><td><b>Factory</b></td><td>Pick an adapter by biller code; new biller edits no shared code</td><td><code>integration/application/BillerGatewayFactoryImpl</code></td></tr>
+  <tr><td><b>Chain of Responsibility</b></td><td>Ordered fraud rules, first rejection wins</td><td><code>fraud/domain/FraudRule</code> + 4 rules, <code>FraudPolicy</code></td></tr>
+  <tr><td><b>Command</b></td><td>Store "ask the biller again" and run it at 1, 5, 15 min</td><td><code>payments/domain/PaymentCommand</code>, <code>RetryTask</code>, <code>application/QueryBillerStatusCommand</code>, <code>RetryTaskWorker</code></td></tr>
+  <tr><td>Strategy, Observer (extra)</td><td>Fee types per service; events fan out to audit and notifications</td><td><code>fees/domain/*FeeStrategy</code>; <code>notifications/application</code>, <code>audit/application</code></td></tr>
+</table>
+
+<div class="pattern"><h3>State: payment life cycle</h3>
+<p><span class="lbl">Problem.</span> An illegal transition (e.g. auto-refunding an <code>UNKNOWN</code> payment the biller may have received) must be impossible. <span class="lbl">Before</span> (<code>0d946a8^</code>): <code>Payment.state()</code> built a new state object per call with a <code>switch</code>, and each transition repeated its own timestamp and event bookkeeping.</p>
+<p><span class="lbl">AI prompt</span> (12 Dec, Bassam, Gemini): <i>"…sealed <code>PaymentState</code> + 8 state classes matching Brief 2.5, illegal transitions throwing <code>IllegalTransitionException</code>…"</i> in three visible TDD commits. <span class="lbl">Answer:</span> 8 states, then an <code>EnumMap</code> registry and <code>Payment.recordTransition</code>.</p>
+<p><span class="lbl">Critique.</span> Accepted only after we checked the red commit failed 16/16 and the full disallowed-transition matrix, explicitly <code>UNKNOWN → REFUNDED</code> with no side effects. The risk was a default interface method silently allowing a transition; each state overrides only the events it accepts.</p>
+<pre>static PaymentState forStatus(PaymentStatus s) { return BY_STATUS.get(s); }   // EnumMap, one instance per state
+public final class UnknownState implements PaymentState {                       // no onRefund(): it throws
+    public void onConfirmed(Payment p, String ref, Instant at) { p.applyConfirmation(ref, at); }
+    public void onFailed(Payment p, String reason, Instant at) { p.applyFailure(reason, at); } }</pre></div>
+
+<div class="pattern"><h3>Adapter: four biller protocols, one interface</h3>
+<p><span class="lbl">Problem.</span> Payments must see one <code>BillerGateway</code>, and biller codes must not leak out of <code>integration/&lt;biller&gt;</code>. <span class="lbl">Before</span> (PR #66, <code>c8cfb24</code>): the AI put all four billers' codes in one shared <code>switch</code>:</p>
+<pre>case "ELC_INVALID_METER", "AQU_INVALID_ACCOUNT", "TOP_INVALID_MSISDN", "NET_INVALID_SUBSCRIBER" -> "INVALID_ACCOUNT";</pre>
+<p><span class="lbl">AI prompt</span> (11 Dec, Omar, GPT-6): <i>"…move biller-specific error mapping and failure classification into each adapter; derive isolated executors from configured biller keys; centralize the timeout source…"</i></p>
+<p><span class="lbl">Critique</span> (fixed). Three hidden couplings in the first answer: the shared mapper held ELC/AQU/TOP/NET codes, the shared resilience executor special-cased AquaCo, and worker pools listed the four billers in Java. Each would have broken hard case 8. Review also caught a missing callback freshness check and a <code>VARCHAR</code> money column.</p>
+<pre>// shared: outcomes only                                   // ElectroCo adapter: its own codes
+payment(body, status, Function&lt;String,String&gt; errorCodeMapper,   case "ELC_INVALID_METER" -> "INVALID_ACCOUNT";
+        Predicate&lt;String&gt; duplicateReference)                  case "ELC_DUPLICATE_REF" -> "DUPLICATE_BILLER_REF";</pre></div>
+
+<div class="pattern"><h3>Factory: choosing the adapter</h3>
+<p><span class="lbl">Problem.</span> The orchestrator only knows a biller code; adding a fifth biller must not edit shared code. <span class="lbl">Before:</span> only the interface and test fakes (<code>119d662</code>); the AI's first implementation was a <code>switch</code> with one branch per biller.</p>
+<p><span class="lbl">AI prompt</span> (8 Dec, Omar, GPT-6): <i>"…implement a Spring-bean-driven <code>BillerGatewayFactory</code> that selects adapters by biller code, rejects unknown codes… Keep each biller adapter independent."</i></p>
+<p><span class="lbl">Critique</span> (fixed). The <code>switch</code> was rejected (it forces a shared edit per biller). The final factory builds an immutable map from the Spring beans; duplicate codes fail at startup instead of one silently winning.</p>
+<pre>this.gateways = adapters.stream().collect(toUnmodifiableMap(a -> a.billerCode().toUpperCase(ROOT), identity()));</pre></div>
+
+<div class="pattern"><h3>Chain of Responsibility: fraud checks</h3>
+<p><span class="lbl">Problem.</span> Blocked account → single-payment limit → daily limit → velocity, in order, first failure decides. <span class="lbl">Before</span> (<code>1f39ed8^</code>): <code>VelocityRule</code> returned <code>reject("VELOCITY_LIMIT_EXCEEDED", …)</code> with no block duration, so FR-19 could not be applied.</p>
+<p><span class="lbl">AI prompt</span> (12 Dec, Mostafa, Claude Opus 5.5): <i>"Review the fees and fraud PRs against AGENTS.md and FR-16/18/19… return the FR-19 block duration and reason from the fraud chain, and make bad fraud settings fall back to configured defaults."</i></p>
+<p><span class="lbl">Critique</span> (fixed). The same review found the seeded promotion started on 2027-01-01, which would have quoted a 0.00 EGP fee in a January demo. Applying the block and writing the audit entry were kept out of the fraud module (they belong to payments and accounts).</p>
+<pre>FraudResult result = evaluate(request);
+if (!result.passed()) return result;                              // first rejection wins
+return next != null ? next.check(request) : FraudResult.allow();
+// VelocityRule now: FraudResult.rejectAndBlock(code, reason, Duration.ofMinutes(velocityBlockMinutes))</pre></div>
+
+<div class="pattern"><h3>Command: retrying UNKNOWN payments</h3>
+<p><span class="lbl">Problem.</span> After a biller timeout the money stays held and we must ask again at 1, 5 and 15 minutes (configured), surviving restarts. <span class="lbl">Before</span> <code>074ff4f</code>: no retry path; <code>UNKNOWN</code> payments waited for a human.</p>
+<p><span class="lbl">AI prompt</span> (15 Dec, Bassam, Gemini): <i>"…implement FR-13 <code>RetryTask</code> (Command pattern: <code>PaymentCommand</code> + <code>QueryBillerStatusCommand</code>)… <code>@Scheduled RetryTaskWorker</code>… then exhausting without auto-refund."</i></p>
+<p><span class="lbl">Critique</span> (fixed). (1) <code>execute()</code> ran inside the DB transaction, so a 10-second biller timeout held row locks; (2) the test fake disagreed with the real orchestrator (<code>REFUSED → REFUNDED</code>), now caught by a shared contract test; (3) a callback and a retry could both settle one payment, now prevented by <code>SELECT … FOR UPDATE</code> and cancelling pending retries.</p>
+<pre>Boolean stillUnknown = tx.execute(s -> /* still UNKNOWN? */);                 // short transaction
+BillPaymentResponse r = new QueryBillerStatusCommand(task, gatewayFactory).execute(); // no locks over HTTP
+tx.executeWithoutResult(s -> handleResponse(task, r, clock.instant()));        // short transaction</pre></div>
+
+<!-- ============ 3 TESTS ============ -->
+<h2 class="pb">3. Tests and coverage</h2>
+<div class="stat">
+  <div><b>400</b>tests green on <code>main</code> (405 with PR #92)</div>
+  <div><b>95.4%</b>line coverage on <code>*.domain</code> (935 / 980)</div>
+  <div><b>70%</b>JaCoCo gate: the build fails below it</div>
+  <div><b>8 / 8</b>hard cases with a named test</div>
+</div>
+<p>Integration tests run against real PostgreSQL 18 with Testcontainers, the API with MockMvc, and biller protocols with WireMock. Results above are from <code>./mvnw verify</code> on a clean clone, 18 December 2026.</p>
+<h3>TDD evidence (failing test → code → refactor, visible in history)</h3>
+<table>
+  <tr><th>Feature</th><th>Failing test</th><th>Refactor</th><th>Author</th></tr>
+  <tr><td>Wallet hold above available balance</td><td><code>1e2facc</code></td><td><code>0f74200</code></td><td>Mostafa</td></tr>
+  <tr><td>Top-up rules</td><td><code>b00ce68</code></td><td><code>d8e255d</code></td><td>Mostafa</td></tr>
+  <tr><td>Fee strategies</td><td><code>e3833d4</code></td><td><code>911c328</code></td><td>Ahmed</td></tr>
+  <tr><td>Payment state machine</td><td><code>ac5d89d</code></td><td><code>0d946a8</code></td><td>Bassam</td></tr>
+  <tr><td>Catalog service definition rules</td><td><code>fc94d54</code></td><td><code>e94d2f8</code></td><td>Mostafa</td></tr>
+  <tr><td>Fraud rules chain</td><td><code>849eedb</code></td><td>(feat <code>eead20e</code>)</td><td>Ahmed</td></tr>
+</table>
+<h3>Hard cases (brief 2.7)</h3>
+<table>
+  <tr><th>#</th><th>Test class</th><th>What it proves</th></tr>
+  <tr><td>1</td><td><code>HardCase1_DuplicateRequestTest</code></td><td>Same Idempotency-Key → one payment, one hold, same response</td></tr>
+  <tr><td>2</td><td><code>HardCase2_BillerTimeoutTest</code></td><td>12 s delay → <code>UNKNOWN</code>, money stays held, retry completes it, other billers unaffected</td></tr>
+  <tr><td>3</td><td><code>HardCase3_BillerRefusalTest</code></td><td>Refusal → <code>FAILED</code> then <code>REFUNDED</code>, hold released, money back in the wallet</td></tr>
+  <tr><td>4</td><td><code>HardCase4_ConcurrentWalletHoldTest</code></td><td>Two holds racing on one wallet → one succeeds, balance never negative</td></tr>
+  <tr><td>5</td><td><code>HardCase5_SmsProviderDownTest</code></td><td>SMS provider down → payment still completes, notification retried then <code>UNDELIVERED</code></td></tr>
+  <tr><td>6</td><td><code>HardCase6_DuplicateCallbackTest</code></td><td>Same TopUpNet callback twice → applied once</td></tr>
+  <tr><td>7</td><td><code>HardCase7_SettlementMismatchTest</code></td><td>Settlement CSV differences reported by type</td></tr>
+  <tr><td>8</td><td><code>HardCase8_NewBillerIntegrationTest</code></td><td>A new biller works by adding an adapter bean and configuration only</td></tr>
+</table>
+
+<!-- ============ 4 CHANGE REQUEST ============ -->
+<h2>4. Change request: ElectroCo API v2</h2>
+<p>ElectroCo renamed its fields to snake_case, moved to <code>/v2</code> paths, sends amounts in piasters and signs requests. The change was merged in PR #85 (commit <code>d68838f</code>, Omar). <b>Production code changed only in <code>integration/electroco</code>.</b> No file in <code>payments</code>, <code>accounts</code>, <code>catalog</code>, <code>fees</code>, <code>fraud</code>, <code>notifications</code>, <code>reconciliation</code> or <code>audit</code> main code changed, and no configuration or migration changed.</p>
+<table>
+  <tr><th>File</th><th>Kind</th><th>Lines</th></tr>
+  <tr><td><code>integration/electroco/ElectroCoBillerGateway.java</code></td><td>production</td><td>+/− 209</td></tr>
+  <tr><td><code>integration/electroco/ElectroCoRequestSigner.java</code> (new)</td><td>production</td><td>+41</td></tr>
+  <tr><td><code>integration/BillerAdaptersWireMockTest.java</code>, <code>HardCase2_BillerTimeoutTest.java</code></td><td>test</td><td>+/− 134</td></tr>
+  <tr><td><code>payments/HardCase1_DuplicateRequestTest.java</code>, <code>payments/web/PaymentsApiIntegrationTest.java</code>, <code>audit/AuditCoverageIntegrationTest.java</code>, <code>catalog/web/CatalogAdminApiTest.java</code></td><td>test</td><td>+/− 64</td></tr>
+</table>
+<p class="small">The four test files outside <code>integration</code> changed only their WireMock stubs of the ElectroCo wire format (e.g. <code>/v1/bills/inquire</code> → <code>/v2/bills/inquire</code>, <code>amountDue</code> → <code>amount_due_piasters</code>), because those end-to-end tests talk to a fake ElectroCo. Their assertions on module behaviour did not change. The mock biller was updated first in PR #84.</p>
+
+<!-- ============ 5 QUALITY ============ -->
+<h2>5. Quality analysis: performance, availability, modifiability</h2>
+<h3>Performance</h3>
+<p>NFR-2 target 100 payments/s for 60 s: <b>6,000 / 6,000 completed, 0 errors, p95 52 ms</b> (k6, 17 Dec, <code>docs/perf/nfr-2-load-test-summary.md</code>). After 11,844 payments: 0 negative wallets and fee income exactly 11,844 × 2.50 EGP. The monolith helps: a payment is one process and one short transaction for the hold, and the biller call runs outside it. The first run reached only ~70/s with p95 6.8 s because HTTP Basic re-ran BCrypt (~110 ms CPU) per request; a short-TTL verified-hash cache and a Hikari pool of 25 (configuration) fixed it. <b>Limits:</b> one backend and one database; balances are <code>SUM()</code> over a growing ledger; a single hot wallet serialises on its row lock (correct, but it caps one customer's throughput).</p>
+<h3>Availability</h3>
+<table>
+  <tr><th>Failure</th><th>Behaviour</th><th>Evidence</th></tr>
+  <tr><td>One biller slow or down</td><td>10 s TimeLimiter → <code>UNKNOWN</code>, money held; per-biller bulkhead and circuit breaker keep other billers working</td><td>HardCase2, ADR-0003</td></tr>
+  <tr><td>Late biller answer</td><td>Retry at 1/5/15 min; first confirmation wins under a row lock</td><td>HardCase1, 6</td></tr>
+  <tr><td>SMS provider / RabbitMQ down</td><td>Outbox rows wait; payment completes regardless</td><td>HardCase5, ADR-0004</td></tr>
+  <tr><td>Backend restart</td><td>Holds, retry tasks and outbox are in PostgreSQL; nothing lost</td><td>Testcontainers tests</td></tr>
+</table>
+<p><b>Single points of failure:</b> the backend and PostgreSQL are single instances locally. The deploy script backs up the database first and rolls back automatically. In the cloud the backend is stateless and can run as 2+ replicas behind a load balancer, with a managed database standby.</p>
+<h3>Modifiability</h3>
+<table>
+  <tr><th>Change</th><th>What it touches</th><th>Evidence</th></tr>
+  <tr><td>New biller</td><td>new <code>integration/&lt;biller&gt;</code> + configuration</td><td>HardCase8</td></tr>
+  <tr><td>ElectroCo v2</td><td>2 production files in <code>integration/electroco</code></td><td>§4</td></tr>
+  <tr><td>New fee type / fraud rule</td><td>one Strategy class / one Chain link</td><td>FeeStrategyTest, rule tests</td></tr>
+  <tr><td>Fees, limits, timeouts, retry delays</td><td>configuration or admin config API (FR-24)</td><td><code>application.yaml</code></td></tr>
+</table>
+<p>Boundaries are enforced on every build by <code>ModularityTests</code>. The trade-off is ceremony (public API types, events, contract tests per module), which for a team of four was cheaper than running separate services and keeps the option of splitting a module out later.</p>
+
+<!-- ============ 6 PIPELINE ============ -->
+<h2 class="pb">6. Pipeline and local deployment</h2>
+<table>
+  <tr><th>Job</th><th>Runs on</th><th>Steps</th></tr>
+  <tr><td>Backend</td><td>GitHub-hosted</td><td>Spotless lint → <code>./mvnw verify</code>: unit, modularity, Testcontainers integration tests, JaCoCo report and 70% gate</td></tr>
+  <tr><td>Frontend</td><td>GitHub-hosted</td><td><code>npm ci</code>, mock biller tests, oxlint, type-check + Vite build</td></tr>
+  <tr><td>Docker</td><td>GitHub-hosted</td><td>Build every image, <code>compose up --wait</code>, curl both health endpoints, tear down</td></tr>
+  <tr><td><b>Deploy (main only)</b></td><td>self-hosted runner <code>paylink-local</code></td><td>After the three jobs pass on a push to <code>main</code>: <code>bash scripts/deploy-local.sh</code></td></tr>
+</table>
+<h3>What <code>scripts/deploy-local.sh</code> does</h3>
+<div class="flow"><span>1. <code>pg_dump</code> backup</span><i>→</i><span>2. tag running images <code>:rollback</code></span><i>→</i><span>3. <code>compose up --build --wait</code></span><i>→</i><span>4. health: <code>/actuator/health</code> = UP and <code>/health</code> = 200 (30 × 5 s)</span><i>→</i><span>5. on failure: retag <code>:rollback</code>, restart, re-check, job fails</span></div>
+<p>A run on <code>main</code> is never cancelled halfway by a newer push, and deploys run one at a time. Tested on the team laptop on 18 December: normal deploy healthy on the first check; a forced health failure triggered the rollback; a manual <code>--rollback</code> restored the previous images and passed the health check.</p>
+<h3>Rollback step (documented)</h3>
+<table>
+  <tr><th>Situation</th><th>Action</th></tr>
+  <tr><td>Deploy fails its health check</td><td>Automatic: previous images restored; the red run on <code>main</code> shows the deploy did not happen</td></tr>
+  <tr><td>A bad version passed the check</td><td><code>bash scripts/deploy-local.sh --rollback</code>, or revert the commit on <code>main</code> through a PR so the pipeline redeploys</td></tr>
+  <tr><td>Data must go back too</td><td>Stop the backend, restore <code>~/paylink-backups/&lt;file&gt;.sql</code> with <code>psql</code>, start the stack</td></tr>
+</table>
+<p class="small">Code rollback is schema-safe because migrations are additive and Flyway ignores migrations newer than the running code; a destructive migration must be split across two releases (expand, then contract).</p>
+
+<!-- ============ 7 COMPARISON ============ -->
+<h2>7. Deployment comparison</h2>
+<p class="small">AWS on-demand, Linux, US East (N. Virginia), checked 18 December 2026; 730 h/month; excludes data transfer and taxes. Sources: AWS Fargate, EC2 T3 and RDS PostgreSQL pricing pages; Spare Cores for <code>db.t4g.micro</code>.</p>
+<table>
+  <tr><th style="width:13%"></th><th>Local: Compose on a team laptop (ours)</th><th>Cloud VM: EC2 running the same Compose file</th><th>Managed: ECS Fargate + RDS PostgreSQL</th></tr>
+  <tr><td><b>Cost</b></td><td>No cloud bill; laptop we already own</td><td><code>t3.large</code> ≈ $0.083/h ≈ <b>$61/month</b> + disk and backups</td><td>Backend 1 vCPU / 2 GB ≈ $36/month per replica (×2 ≈ $72), small frontend/mock tasks, RDS <code>db.t4g.micro</code> ≈ $12, load balancer, broker: <b>≈ $100–150/month</b></td></tr>
+  <tr><td><b>Scaling</b></td><td>None; we measured 100 payments/s on 12 CPUs and that is the ceiling</td><td>Vertical only (bigger instance, restart); Compose can't spread over hosts</td><td>Horizontal: stateless backend scales on CPU or requests; database scales separately</td></tr>
+  <tr><td><b>Availability</b></td><td>Down when the laptop sleeps or goes offline; no real users can reach it</td><td>One host and one disk: host failure = outage; backups are ours to run</td><td>Tasks restart across zones; automated DB backups; Multi-AZ option (extra cost)</td></tr>
+  <tr><td><b>Risk</b></td><td>Lowest setup risk, full control; deploy depends on one person's machine</td><td>We patch OS, Docker, PostgreSQL; secrets live on the VM; little new to learn</td><td>More to learn (task definitions, IAM, VPC); wrong IAM or network settings are a security risk; nothing to patch</td></tr>
+</table>
+<p><b>Choice.</b> Local for the course: it meets the brief, costs nothing and gives a deploy-and-roll-back loop we control. For real money traffic we would choose Fargate + RDS over a single VM: a payment service can't accept one host as a single point of failure, and our backend is already stateless (all state in PostgreSQL and the outbox), which is what horizontal scaling needs.</p>
+
+<!-- ============ 8 AI ============ -->
+<h2>8. Lessons about AI (from <code>docs/prompt-log.md</code>)</h2>
+<div class="stat">
+  <div><b>33</b>Phase 2 prompt-log entries (42 in total)</div>
+  <div><b>29</b>answers we had to fix before merging (88%)</div>
+  <div><b>2</b>accepted as is, after verification</div>
+  <div><b>7</b>entries where part of the answer was rejected outright</div>
+</div>
+<table>
+  <tr><th>Tool (Phase 2 entries)</th><th>Entries</th><th>Used mostly for</th></tr>
+  <tr><td>ChatGPT (GPT-6)</td><td>12</td><td>Biller adapters, mock billers, resilience, ElectroCo v2</td></tr>
+  <tr><td>Antigravity (Gemini)</td><td>10</td><td>Payments schema, state machine, retries, screens, load test, baseline and UI restyle</td></tr>
+  <tr><td>Claude Code (Claude Opus 5.5 / Haiku)</td><td>7</td><td>PR reviews, UI, audit and catalog admin plan, Member D screens, release checks, bug fixing, this report</td></tr>
+  <tr><td>OpenCode (Muse Ember 1.1, DeepSeek V4.1 Flash)</td><td>4</td><td>Wallet core, accounts API, customer block/unblock and runtime config, broker notifications</td></tr>
+</table>
+<h3>Where AI helped</h3>
+<ul>
+  <li><b>Boilerplate behind clear contracts:</b> adapters from <code>docs/billers/*.md</code>, Flyway migrations, DTOs and OpenAPI annotations came out nearly right when the prompt named the contract file and the constraints (BigDecimal, module boundaries).</li>
+  <li><b>Visible TDD:</b> asking for the red → green → refactor commits explicitly produced history the TA can follow.</li>
+  <li><b>Diagnosis from logs:</b> on 18 Dec a running stack showed TopUpNet payments stuck with money held; the AI traced it from the container log to a <code>java.time.Instant</code> bind that the PostgreSQL driver rejects, a bug our green CI had missed because the hard-case test stopped before the SQL insert.</li>
+</ul>
+<h3>Where AI failed (and how we caught it)</h3>
+<table>
+  <tr><th>What the AI did</th><th>Why it was wrong</th><th>Caught by</th></tr>
+  <tr><td>One shared <code>switch</code> with every biller's error codes; a factory <code>switch</code> per biller</td><td>Breaks hard case 8 and the "biller code only in its folder" rule</td><td>PR review (Member C)</td></tr>
+  <tr><td>Biller HTTP call inside the DB transaction in the retry worker</td><td>A 10 s timeout would hold row locks</td><td>Review + load reasoning</td></tr>
+  <tr><td>Seeded fee promotion starting 2027-01-01</td><td>0.00 EGP fees live in a January demo</td><td>PR review (Member A)</td></tr>
+  <tr><td><code>Co-Authored-By: Claude</code> trailer; README claiming Reconciliation runs on RabbitMQ</td><td>AGENTS.md forbids AI authorship; the claim was false</td><td>Reading the diff before push</td></tr>
+  <tr><td>"Project complete" while brief items 3, 4, 6, 7 were missing</td><td>The AI checked code and CI, not the brief's written deliverables</td><td>Comparing against the brief line by line</td></tr>
+  <tr><td>Quality analysis said HardCase5 = "RabbitMQ down"</td><td>The test is "SMS provider down"</td><td>Checking every claim against the test names</td></tr>
+</table>
+<div class="note"><b>Lesson.</b> AI output was most dangerous when it looked finished: green tests and confident summaries hid a missing SQL path, a false README line and missing deliverables. Our rule became: every AI claim is checked against the code, a running stack or the brief before it is merged. That is why 29 of 33 entries are "fixed".</div>
+
+</body>
+</html>
