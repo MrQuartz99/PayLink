@@ -1,7 +1,7 @@
 @startuml sequence-reconciliation
 ' PayLink - Sequence Diagram: Settlement reconciliation (FR-26, HC-7)
 ' Matches reconciliation.application.NightlyReconciliationJob, ReconciliationServiceImpl,
-' SettlementCsvParser and reconciliation.web.SupportReconciliationController.
+' PaymentEventRecorder, SettlementCsvParser and reconciliation.web.SupportReconciliationController.
 
 title PayLink - Sequence Diagram: Settlement reconciliation (FR-26, HC-7)
 
@@ -11,15 +11,26 @@ skinparam shadowing false
 skinparam sequenceMessageAlign center
 
 actor "Support / Admin" as Support
+participant "Payments\n<<payments module>>" as Payments
+participant "ApplicationEventPublisher" as Events
+participant "PaymentEventRecorder\n<<reconciliation listener>>" as Recorder
+database "payment_record" as PaymentRecords
 participant "Scheduler\n<<cron paylink.reconciliation.cron>>" as Cron
 participant "NightlyReconciliationJob" as Nightly
 participant "SupportReconciliationController\nPOST /api/v1/support/reconciliation/import" as ImportApi
 participant "ReconciliationServiceImpl" as Recon
 participant "SettlementCsvParser" as Parser
-participant "PaymentService\n<<payments public API>>" as Payments
 participant "ReconciliationReport\n<<aggregate>>" as Report
 database "reconciliation_report /\nreconciliation_difference" as Tables
-participant "ApplicationEventPublisher" as Events
+
+== Feeding reconciliation: payment events (same transaction as the payment) ==
+Payments -> Events: PaymentCompleted / PaymentFailed / PaymentRefunded
+Events -> Recorder: onPaymentCompleted / onPaymentFailed / onPaymentRefunded
+Recorder -> PaymentRecords: upsert by payment reference\n(biller code, amount, currency, status, times)
+note right of PaymentRecords
+  One row per payment reference, owned by reconciliation.
+  Later events overwrite status (COMPLETED then REFUNDED ends REFUNDED).
+end note
 
 == Trigger 1: nightly run ==
 Cron -> Nightly: runNightlyReconciliation()
@@ -43,17 +54,18 @@ alt already reconciled
 else new run
   Recon -> Parser: parse CSV (payment_ref, biller_reference, amount, currency, status)
   Parser --> Recon: SettlementRecord list
-  Recon -> Payments: findCreatedBetween(start of day, end of day)
-  Payments --> Recon: PaymentView list (PayLink's own status and amount)
+  Recon -> PaymentRecords: payment records created between start and end of day
+  PaymentRecords --> Recon: PaymentRecord list (PayLink's recorded status and amount)
   Recon -> Report: match by payment reference
   note right of Report
-    MISSING_IN_PAYLINK: settlement row with no PayLink payment
+    MISSING_IN_PAYLINK: settlement row with no PayLink payment record
     MISSING_IN_SETTLEMENT: PayLink payment absent from the file
     STATUS_MISMATCH: statuses disagree (for example settled vs FAILED)
     AMOUNT_MISMATCH: amounts disagree
     No differences: status MATCHED, otherwise DISCREPANCIES_FOUND
   end note
   Recon -> Tables: save report and differences
+  Recon -> Events: ReconciliationCompleted (reportId, biller, date, differenceCount)
   ImportApi -> Events: AdminActionPerformed (import only, audit log)
   Recon --> ImportApi: ReconciliationReportView
   ImportApi --> Support: 200 report with differences
@@ -62,5 +74,7 @@ end
 note over Recon, Payments
   HC-7: reconciliation never changes payment state and never refunds.
   Differences are listed for support to review. Payments stay as recorded.
+  Limitation: UNKNOWN, SENT_TO_BILLER and REJECTED payments publish no event
+  and are not in payment_record (see ADR-0005).
 end note
 @enduml
