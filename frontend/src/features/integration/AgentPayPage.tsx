@@ -9,11 +9,11 @@ import { useBillers } from '@/features/catalog/api'
 import { apiClient } from '@/shared/api/client'
 import type { BillerResponse, ServiceResponse } from '@/shared/api/types/catalog'
 import type {
-  AgentPayInquiryRequest,
-  AgentPayInquiryResponse,
+  AgentCustomer,
   AgentPayRequest,
   AgentPaymentReceiptDto,
 } from '@/shared/api/types/integration'
+import type { BillInquiryResponse } from '@/shared/api/types/payments'
 import { EmptyState } from '@/shared/components/EmptyState'
 import { LoadingState } from '@/shared/components/LoadingState'
 import { Money } from '@/shared/components/Money'
@@ -32,23 +32,38 @@ export function AgentPayPage() {
   const [serviceId, setServiceId] = useState('')
   const [customerPhone, setCustomerPhone] = useState('')
   const [inputs, setInputs] = useState<Record<string, string>>({})
-  const [inquiry, setInquiry] = useState<AgentPayInquiryResponse | null>(null)
+  const [customer, setCustomer] = useState<AgentCustomer | null>(null)
+  const [inquiry, setInquiry] = useState<BillInquiryResponse | null>(null)
+  const [idempotencyKey, setIdempotencyKey] = useState('')
   const [receipt, setReceipt] = useState<AgentPaymentReceiptDto | null>(null)
   const selected = services.find((item) => item.service.id === serviceId)
   const customerPhoneIsValid = /^01[0125]\d{8}$/.test(customerPhone.trim())
 
   const inquiryMutation = useMutation({
-    mutationFn: (body: AgentPayInquiryRequest) =>
-      apiClient.post<AgentPayInquiryResponse>('/agent/payments/inquiry', body),
-    onSuccess: (result) => {
-      setInquiry(result)
+    // The agent knows the customer's phone; the inquiry needs their id (FR-17).
+    mutationFn: async () => {
+      const found = await apiClient.get<AgentCustomer>(
+        `/agent/customers?phone=${encodeURIComponent(customerPhone.trim())}`,
+      )
+      const quoted = await apiClient.post<BillInquiryResponse>('/agent/payments/inquiries', {
+        customerId: found.id,
+        serviceId,
+        inputs,
+      })
+      return { found, quoted }
+    },
+    onSuccess: ({ found, quoted }) => {
+      setCustomer(found)
+      setInquiry(quoted)
+      // One key per reviewed bill, so a retried click cannot pay twice (FR-10).
+      setIdempotencyKey(apiClient.newIdempotencyKey())
       setReceipt(null)
     },
   })
 
   const payMutation = useMutation({
     mutationFn: (body: AgentPayRequest) =>
-      apiClient.post<AgentPaymentReceiptDto>('/agent/payments', body),
+      apiClient.post<AgentPaymentReceiptDto>('/agent/payments', body, { idempotencyKey }),
     onSuccess: (result) => setReceipt(result),
   })
 
@@ -84,8 +99,9 @@ export function AgentPayPage() {
     return true
   }
 
-  function requestBody(): AgentPayRequest {
-    return { customerPhone: customerPhone.trim(), serviceId, inputs }
+  function payBody(): AgentPayRequest | null {
+    if (!inquiry || !customer) return null
+    return { inquiryId: inquiry.inquiryId, customerId: customer.id }
   }
 
   if (billersQuery.isPending) return <LoadingState />
@@ -133,6 +149,9 @@ export function AgentPayPage() {
                   <Money value={receipt.commissionEarned} tone="default" />
                 </div>
               )}
+              {receipt.reason && (
+                <p className="text-sm text-muted-foreground">{receipt.reason}</p>
+              )}
               {receipt.status !== 'COMPLETED' && (
                 <p className="text-sm text-muted-foreground">Commission is not credited until the payment reaches Completed.</p>
               )}
@@ -156,7 +175,7 @@ export function AgentPayPage() {
                   autoComplete="tel"
                   placeholder="01XXXXXXXXX"
                   value={customerPhone}
-                  onChange={(event) => { setCustomerPhone(event.target.value); setInquiry(null) }}
+                  onChange={(event) => { setCustomerPhone(event.target.value); setCustomer(null); setInquiry(null) }}
                   aria-invalid={Boolean(customerPhone && !customerPhoneIsValid)}
                 />
                 {customerPhone && !customerPhoneIsValid && (
@@ -201,7 +220,7 @@ export function AgentPayPage() {
               <Button
                 className="w-full"
                 disabled={!selected || !customerPhoneIsValid || !hasValidInputs(selected.service) || inquiryMutation.isPending}
-                onClick={() => { setInquiry(null); inquiryMutation.mutate(requestBody()) }}
+                onClick={() => { setInquiry(null); inquiryMutation.mutate() }}
               >
                 {inquiryMutation.isPending ? 'Checking bill…' : 'Review bill'}
               </Button>
@@ -217,14 +236,14 @@ export function AgentPayPage() {
                 <>
                   <div className="rounded-2xl bg-muted/60 p-4">
                     <p className="text-sm text-muted-foreground">Bill for</p>
-                    <p className="font-semibold">{inquiry.customerName}</p>
-                    <p className="mt-1 font-mono text-xs text-muted-foreground">{inquiry.billerReference}</p>
+                    <p className="font-semibold">{inquiry.customerName ?? customer?.fullName}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">Customer phone {customer?.phone}</p>
                   </div>
                   <div className="flex items-center justify-between text-sm"><span className="text-muted-foreground">Bill amount</span><Money value={inquiry.billAmount} /></div>
                   <div className="flex items-center justify-between text-sm"><span className="text-muted-foreground">Service fee</span><Money value={inquiry.fee} /></div>
                   <div className="flex items-center justify-between border-t pt-4 font-semibold"><span>Total to collect</span><Money value={inquiry.total} size="lg" /></div>
                   {payMutation.isError && <p className="text-sm text-danger">{payMutation.error.message}</p>}
-                  <Button className="w-full" disabled={payMutation.isPending} onClick={() => payMutation.mutate(requestBody())}>
+                  <Button className="w-full" disabled={payMutation.isPending} onClick={() => { const body = payBody(); if (body) payMutation.mutate(body) }}>
                     {payMutation.isPending ? 'Processing payment…' : 'Confirm payment'}
                   </Button>
                   <p className="text-xs text-muted-foreground">Commission is 40% of the service fee and is earned only when the payment completes.</p>
